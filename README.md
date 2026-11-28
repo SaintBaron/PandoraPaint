@@ -3,9 +3,9 @@
 
 **A recolouring studio and item reference browser for *Avatar: Frontiers of Pandora* (Snowdrop engine) assets.**
 
-Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you recolour and re-pattern them against a live, shader-accurate 3D preview, and ships with a searchable Item Wiki built from the game's own customization data. It runs entirely on your own extracted game files — no game code or assets are distributed with it.
+Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you recolour and re-pattern them against a live, shader-accurate 3D preview, and ships with a searchable Item Wiki built from the game's own customization data. It works on files from **your own copy of the game** — fetched straight from your install, or extracted by you — and no game code or assets are distributed with it.
 
-> ⚠️ **Unofficial fan project.** Not affiliated with, endorsed by, or supported by Ubisoft, Massive Entertainment, Lightstorm, or Disney. *Avatar: Frontiers of Pandora* and all related assets are the property of their respective owners. This tool operates only on files **you** have legally extracted from your own copy of the game.
+> ⚠️ **Unofficial fan project.** Not affiliated with, endorsed by, or supported by Ubisoft, Massive Entertainment, Lightstorm, or Disney. *Avatar: Frontiers of Pandora* and all related assets are the property of their respective owners. This tool only reads files from **your own** legally owned copy of the game.
 
 ---
 
@@ -14,10 +14,14 @@ Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you re
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
-  - [Windows (download & run)](#windows-download--run)
-  - [Linux (from source)](#linux-from-source)
+  - [Windows](#windows)
+  - [macOS](#macos)
+  - [Linux](#linux)
+  - [From source (any OS)](#from-source-any-os)
+- [First run: getting the game files](#first-run-getting-the-game-files)
+- [Using Pandora Paint](#using-pandora-paint)
+- [Where things are stored](#where-things-are-stored)
 - [Building from source](#building-from-source)
-- [First run & usage](#first-run--usage)
 - [Supported formats](#supported-formats)
 - [Troubleshooting](#troubleshooting)
 - [Project layout](#project-layout)
@@ -26,6 +30,11 @@ Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you re
 ---
 
 ## Features
+
+### Game asset fetching
+- **Quick Setup** fetches every file Pandora Paint can use straight from your installed game (Steam, Ubisoft Connect, Epic, or a Proton/Wine prefix) using [Tsaheylu Extractor](https://github.com/JasperZebra/Tsaheylu_Extractor)'s archive reader — no manual extraction needed.
+- Fetched files are kept up to date automatically after game patches, and slot straight into the normal asset-folder workflow (every path stays editable).
+- Prefer your own extracted files? Skip it and point the asset panels at them as before.
 
 ### Na'vi character recolouring
 - Live GPU preview of the player Na'vi (head, body, hair, neural queue / *kuru*).
@@ -47,7 +56,7 @@ Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you re
 - **Export the entire wiki** as a `.zip` of CSV files (one per category sub-tab) from *Settings → Item Wiki*.
 
 ### Real-time 3D viewer
-- Single shared **ModernGL** context (OpenGL 4.x).
+- Single shared **ModernGL** context (OpenGL 3.3 core).
 - **SSAA** supersampling (the AA that actually cleans up alpha-tested hair/membrane cutouts), optional **FXAA**, and anisotropic texture filtering.
 - **ACES** tonemapping, base + detail normal mapping, hair sheen, and alpha-discard cutouts.
 - Adjustable display pose (e.g. the Na'vi tail curl).
@@ -57,115 +66,147 @@ Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you re
 - Export colour patterns (`.mcolorpattern`) and pattern controls (`.mpatterncontrol`).
 - **Bake and export recoloured textures** per region.
 - Remembers your asset folders and per-slot file overrides; configurable export folder with optional `blue/…` path replication.
-- Dark UI with a customizable accent colour.
+- Dark UI with a customizable accent colour; frameless window that resizes from any edge.
 
 ---
 
 ## Requirements
 
-- A GPU/driver with **OpenGL 4.x** (Mesa on Linux, or vendor drivers on Windows).
-- Your **own extracted** *Avatar: Frontiers of Pandora* asset files.
+- A GPU/driver with **OpenGL 3.3** or newer (Mesa on Linux, vendor drivers on Windows, any Mac from the last decade).
+- *Avatar: Frontiers of Pandora* installed (to fetch files automatically), **or** your own extracted asset files.
+- An internet connection the first time you fetch (to download the extractor's archive reader, ~150 MB once, plus a small decoder on Linux/macOS).
 
-The pre-built Windows release is self-contained and needs **no Python install**. Running from source (Linux) additionally requires **Python 3.10+** and the packages in `requirements.txt` (`PyQt6`, `moderngl`, `numpy`, `Pillow`).
+The pre-built releases for **Windows, macOS and Linux** are self-contained and need **no Python install**. Running from source needs **Python 3.10+** and the packages in `requirements.txt` (`PyQt6`, `moderngl`, `numpy`, `Pillow`, `py7zr`).
 
-Developed and tested on Arch Linux (Wayland, AMD RX 9070 XT / Mesa) and Windows 10/11.
+Developed and tested on CachyOS / Arch Linux (Wayland, AMD RX 9070 XT / Mesa) and Windows 10/11.
 
 ---
 
 ## Installation
 
-### Windows (download & run)
+Download your build from the latest [**Release**](https://github.com/SaintBaron/PandoraPaint/releases). Each release also has a `SHA256SUMS.txt` if you want to verify the download.
 
-1. Open the [**Releases**](https://github.com/SaintBaron/PandoraPaint/releases) page.
-2. Download **`PandoraPaint.zip`** from the latest release.
-3. Extract it — you'll get a **`PandoraPaint`** folder.
-4. Open that folder and run **`PandoraPaint.exe`**.
+### Windows
 
-That's it — no Python, no dependencies to install. The first launch may show a Windows SmartScreen prompt because the app is unsigned; click **More info → Run anyway**. Keep the extracted `PandoraPaint` folder intact (the exe loads its resources from alongside it).
+1. Download **`PandoraPaint-windows-x64.zip`** and extract it — you'll get a **`PandoraPaint`** folder.
+2. Run **`PandoraPaint.exe`** inside it.
 
-### Linux (from source)
+No Python, no dependencies. The first launch may show a SmartScreen prompt because the app is unsigned: click **More info → Run anyway**. Keep the `PandoraPaint` folder intact (the exe loads its resources from alongside it).
+
+### macOS
+
+1. Download **`PandoraPaint-macos-arm64.zip`** (Apple Silicon: M1 and later) or **`PandoraPaint-macos-x64.zip`** (Intel Macs).
+2. Unzip it and move **`PandoraPaint.app`** wherever you like (e.g. Applications).
+3. The app isn't signed with an Apple Developer certificate, so the first time **right-click it → Open → Open**. After that it opens normally.
+
+### Linux
+
+1. Download **`PandoraPaint-linux-x64.tar.gz`** and extract it:
+   ```bash
+   tar -xzf PandoraPaint-linux-x64.tar.gz
+   ```
+2. Run **`PandoraPaint/PandoraPaint`**.
+
+The build needs glibc 2.39 or newer (Ubuntu 24.04+, Fedora 40+, Arch/CachyOS and similar). On older distros, run from source instead.
+
+### From source (any OS)
 
 ```bash
 git clone https://github.com/SaintBaron/PandoraPaint.git
 cd PandoraPaint
 python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python app.py
+venv/bin/python -m pip install --upgrade pip
+venv/bin/python -m pip install -r requirements.txt
+venv/bin/python app.py
 ```
 
-On subsequent runs just `source venv/bin/activate` and `python app.py`.
+On Windows use `venv\Scripts\python.exe` in place of `venv/bin/python`. Calling the venv's Python directly works in any shell (bash, zsh, fish, PowerShell) — no activation step needed.
 
-> Wayland users: PyQt6 auto-detects the platform. If you hit a platform-plugin error, try `QT_QPA_PLATFORM=xcb python app.py`.
+> Wayland users: PyQt6 auto-detects the platform. If you hit a platform-plugin error, try `QT_QPA_PLATFORM=xcb`.
+
+---
+
+## First run: getting the game files
+
+On first launch, **Quick Setup** asks whether you have [Tsaheylu Extractor](https://github.com/JasperZebra/Tsaheylu_Extractor) (Pandora Paint uses its archive reader to read the game):
+
+| Choice | What happens |
+|---|---|
+| **Yes - I have Tsaheylu Extractor** | Choose the folder you extracted it to (the folder above or below it works too). Nothing is downloaded. |
+| **No - download it for me** (default) | Downloads the extractor's official release (~150 MB, checked against a pinned fingerprint) and keeps only its archive reader (three small Python files, about 60 KB). |
+| **No thanks - I'll set my asset folders myself** | Nothing is downloaded or fetched — point the asset panels at your own extracted files (see below). You can fetch later from **Settings → Game Assets**. |
+
+With either of the first two, press **Save** and a progress window shows Pandora Paint:
+
+1. finding your game install (Steam, Ubisoft Connect, Epic, or a Proton/Wine prefix — or the folder you chose; any folder inside the install works);
+2. copying **every game file it can use** — the exact game bytes, laid out like an extractor export — into the **cache folder**;
+3. setting that folder as the **Ikran / Na'vi / Camo asset folder** in Settings.
+
+From there it's the usual workflow, and any folder or file in those panels can still be changed by hand. Afterwards:
+
+- **Updates are automatic.** Each launch checks the game; after a patch, changed files are fetched again. Panels still pointing at the cache pick up the changes; anything you changed by hand is left alone.
+- **Settings → Game Assets** has **Fetch now**, **Re-extract all**, **Clear cache** (removes only fetched files) and the game / extractor / cache folder pickers.
+- **Oodle** (the game's compression) is handled for you: Windows uses the game's own DLL; on Linux and macOS, where that DLL can't load, setup quietly downloads [ooz](https://github.com/zao/pyooz), an open-source Oodle decoder (GPL-3, from PyPI, never bundled). Power users can set `source.oodle_path` in `config.json` to a native `liboo2core` instead.
+- The same pipeline runs from a terminal — `python game_source.py status | setup | fetch | check-decoder | download-extractor | download-decoder`, or `PandoraPaint --game-source <command>` in a built app.
+
+**Using your own extracted files instead:** in Settings, point each asset panel at your extracted folder:
+- **Ikran Assets** — the banshee meshes/textures.
+- **Na'vi Assets** — the player head/body/hair/kuru meshes and textures.
+- **Camo / Colour** — the `gearcamo_colorpalettes.rejuice` / `gearcolorpalettes_vanity.rejuice` palettes.
+
+---
+
+## Using Pandora Paint
+
+1. Switch to the **Na'vi** or **Ikran** tab, pick colours/patterns, and watch the live preview update.
+2. **Save** a preset, or **export** the recoloured textures / colour pattern when you're happy.
+3. Browse the **Item Wiki** tab for a reference of every customization item, or export it to CSV from *Settings → Item Wiki*.
+
+Pandora Paint never modifies your game files — it reads them and writes new output to your chosen export folder.
+
+---
+
+## Where things are stored
+
+| | Settings (`config.json`) | Fetched game files & downloads |
+|---|---|---|
+| **Windows** | `%APPDATA%\PandoraPaint` | `%LOCALAPPDATA%\PandoraPaint` (`Game Assets`, `deps`) |
+| **macOS** | `~/Library/Application Support/PandoraPaint` | same folder (`Game Assets`, `deps`) |
+| **Linux** | `~/.config/PandoraPaint` (`$XDG_CONFIG_HOME`) | `~/.local/share/PandoraPaint` (`$XDG_DATA_HOME`) |
+
+The cache folder (`Game Assets`) can be moved in Quick Setup or *Settings → Game Assets*; it may be a folder you already keep assets in — Pandora Paint only ever manages the files it fetched. `PANDORAPAINT_CONFIG_DIR` and `PANDORAPAINT_DATA_DIR` override both locations (portable installs).
 
 ---
 
 ## Building from source
 
-To produce your own standalone build (this is how the Windows release is made), install [PyInstaller](https://pyinstaller.org/) into the same environment and package `app.py`. `--onedir` gives a near-instant launch.
+### Automated (GitHub Actions)
+
+`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts, contains its data files, and can download and load the Oodle decoder. Builds are attached to each run (kept 14 days). To publish a release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the four archives plus `SHA256SUMS.txt` are attached to it.
+
+### Manually
+
+Install PyInstaller into the same environment as the requirements, then run the same command the workflow uses (the `:` separator in `--add-data` works on every OS with PyInstaller 6+):
 
 ```bash
-pip install pyinstaller
-```
-
-> The `--add-data` separator differs by OS: **`;`** on Windows, **`:`** on Linux/macOS.
-
-**Windows:**
-
-```bat
-python -m PyInstaller --onedir --windowed --name PandoraPaint ^
-  --icon "icons\pandora-paint.ico" ^
-  --add-data "icons;icons" --add-data "fonts;fonts" --add-data "item_wiki.json;." ^
-  app.py
-```
-
-**Linux:**
-
-```bash
-python -m PyInstaller --onedir --windowed --name PandoraPaint \
+python -m pip install pyinstaller
+python -m PyInstaller --noconfirm --clean --onedir --windowed --name PandoraPaint \
+  --icon icons/pandora-paint-1024.png \
   --add-data "icons:icons" --add-data "fonts:fonts" --add-data "item_wiki.json:." \
+  --collect-all moderngl --collect-all glcontext --collect-submodules PIL \
+  --hidden-import PyQt6.QtOpenGLWidgets \
   app.py
 ```
 
-**macOS:**
+On Windows, use `--icon icons\pandora-paint.ico` and replace the trailing `\` line continuations with `^` (cmd) or `` ` `` (PowerShell).
+
+The result is in `dist/PandoraPaint/` (`dist/PandoraPaint.app` on macOS). Check it with the same smoke test CI runs:
 
 ```bash
-python -m PyInstaller --onedir --windowed --name PandoraPaint \
-  --icon "icons/pandora-paint-1024.png" \
-  --add-data "icons:icons" --add-data "fonts:fonts" --add-data "item_wiki.json:." \
-  --collect-all moderngl --collect-all glcontext \
-  app.py
+python .github/scripts/smoke_test.py dist/PandoraPaint/PandoraPaint dist/PandoraPaint
 ```
 
-> **Automated builds:** `.github/workflows/build.yml` builds and smoke-tests Linux, Windows and macOS (Apple Silicon + Intel) bundles on every push to `main`, and attaches them to a GitHub Release when you push a `v*` tag (`git tag v1.2.3 && git push origin v1.2.3`).
-
-The result is in `dist/PandoraPaint/` (`dist/PandoraPaint.app` on macOS); zip that folder to distribute it. Bundled data (`icons/`, `fonts/`, `item_wiki.json`) is located at runtime via a frozen-aware resolver, so it loads correctly from both source and the build. On Windows, verify Pillow's native decoder made it in with `Get-ChildItem -Recurse dist\PandoraPaint -Filter "_imaging*"` (it should list `_imaging...pyd`).
-
----
-
-## First run & usage
-
-1. On first launch, **Quick Setup** asks whether you have [Tsaheylu Extractor](https://github.com/JasperZebra/Tsaheylu_Extractor):
-   - **Yes** — point it at your extractor folder.
-   - **No - download it for me** — Pandora Paint downloads just the extractor's archive reader from its official release.
-   - **No thanks** — skip it and set your asset folders yourself (you can fetch later from **Settings → Game Assets**).
-
-   With either Yes, Pandora Paint finds your game install (Steam, Ubisoft Connect, Epic, or a Proton/Wine prefix), copies every game file it can use — the exact game bytes, laid out like an extractor export — into the **cache folder**, and sets that folder as the Ikran / Na'vi / Camo asset folder. From there it's the usual workflow: any folder or file in those panels can still be changed by hand.
-   - The cache folder defaults to `Game Assets` in your per-user data folder — `%LOCALAPPDATA%\PandoraPaint` on Windows, `~/Library/Application Support/PandoraPaint` on macOS, `~/.local/share/PandoraPaint` on Linux (`$XDG_DATA_HOME`) — and can be changed in Quick Setup or Settings. It can be a folder you already keep assets in; Pandora Paint only ever manages the files it fetched.
-   - Once fetched, the cache is **kept up to date automatically**: each launch checks the game, and after a patch the changed files are fetched again. Panels still pointing at the cache pick up the changes; folders or files you changed by hand are left alone.
-   - Every download is checked against a pinned fingerprint.
-   - Oodle (the game's compression): Windows uses the game's own DLL. On Linux / macOS that DLL can't load, so setup also downloads [ooz](https://github.com/zao/pyooz), an open-source Oodle decoder (GPL-3; fetched from PyPI, never bundled), without asking — there's nothing for the user to choose. Builds exist for Linux x64/arm64 (glibc and musl) and macOS (Apple Silicon and Intel). Power users can point `source.oodle_path` in `config.json` at a native `liboo2core` instead.
-
-   Without fetching, point the three asset panels at your own extracted files:
-   - **Ikran Assets** — the banshee meshes/textures.
-   - **Na'vi Assets** — the player head/body/hair/kuru meshes and textures.
-   - **Camo / Colour** — the `gearcamo_colorpalettes.rejuice` / `gearcolorpalettes_vanity.rejuice` palettes.
-2. The same pipeline works from a terminal: `python game_source.py setup`, then `python game_source.py fetch` (`status`, `check-decoder`, `download-extractor` and `download-decoder` also exist). In a built app: `PandoraPaint --game-source <command>`.
-3. Switch to the **Na'vi** or **Ikran** tab, pick colours/patterns, and watch the live preview update.
-4. **Save** a preset, or **export** the recoloured textures / colour pattern when you're happy.
-5. Browse the **Item Wiki** tab for a reference of every customization item, or export it to CSV from *Settings → Item Wiki*.
-
-Pandora Paint never modifies your game files — it reads them and writes new output to your chosen export folder.
+(on Windows: `dist\PandoraPaint\PandoraPaint.exe dist\PandoraPaint`; on macOS: `dist/PandoraPaint.app/Contents/MacOS/PandoraPaint dist/PandoraPaint.app`).
 
 ---
 
@@ -173,9 +214,11 @@ Pandora Paint never modifies your game files — it reads them and writes new ou
 
 | Type | Formats |
 |------|---------|
+| Game archives (fetching) | Snowdrop **`.sdftoc` / `.sdfdata`** via Tsaheylu Extractor's reader; Oodle via the game's DLL or ooz |
 | Meshes | Snowdrop **`.mmb`** skeletal meshes (versions 11–17, LOD0) |
-| Textures (read) | **STF `.dds`** — pure-Python BC1/BC2/BC3/BC4/BC5/BC7 decoder; `.png` and other formats via Pillow |
+| Textures (read) | **STF `.dds`** — pure-Python BC1/BC2/BC3/BC4/BC5/BC7 decoder; standard `.dds`, `.png` and other formats via Pillow |
 | Palettes | Gear camo / colour **`.rejuice`** |
+| Items & patterns | **`.blueitemtype`** colour items, **`.mbansheepatterndata`** pattern manifests |
 | Presets / export | `.json` presets, **`.mcolorpattern`**, **`.mpatterncontrol`**, exported texture images |
 | Reference data | `item_wiki.json` (the built-in Item Wiki) |
 
@@ -183,34 +226,53 @@ Pandora Paint never modifies your game files — it reads them and writes new ou
 
 ## Troubleshooting
 
+**Fetching says the game wasn't found**
+Choose the game folder in *Settings → Game Assets*. Any folder of the install works — the install itself, a pack (`rogue`), a folder inside one, or the folder that contains it. `python game_source.py status` (or `PandoraPaint --game-source status`) shows exactly what was found.
+
+**Some files couldn't be fetched**
+Pandora Paint lists which ones. Check your internet connection (the first fetch downloads the extractor's reader and, on Linux/macOS, the decoder) and try **Fetch now** again; **Re-extract all** rewrites every file.
+
+**Linux: "could not load the Qt platform plugin xcb"**
+Install the XCB cursor library — `libxcb-cursor0` on Debian/Ubuntu, `xcb-util-cursor` on Arch/CachyOS — or run under Wayland.
+
+**macOS: "PandoraPaint can't be opened"**
+The app isn't signed: right-click it → **Open** → **Open** the first time.
+
 **"Pillow is required to load textures"**
-Pillow isn't installed in the environment you're running/building from. Install it (`pip install Pillow`) — and if it persists in a build, you likely have an interpreter mismatch: build inside a venv and call it by full path (`venv\Scripts\python.exe -m PyInstaller …`) so pip and PyInstaller share one interpreter. `.dds` textures load without Pillow (via the STF reader); only `.png`/other formats and texture export need it.
+Pillow isn't installed in the environment you're running/building from. Install it (`python -m pip install Pillow`) — and if it persists in a build, build inside a venv and call PyInstaller through that venv's Python so pip and PyInstaller share one interpreter. STF `.dds` textures load without Pillow; `.png`/other formats and texture export need it.
 
 **Item Wiki tab is empty**
-`item_wiki.json` failed to parse or wasn't found. Enable *Settings → Diagnostics* logging to see the exact path/reason. A common cause is illegal **trailing commas** in a hand-edited/regenerated `item_wiki.json` — strict JSON rejects them; clean it with the included `fix_wiki_json.py`.
+`item_wiki.json` failed to parse or wasn't found. Enable *Settings → Diagnostics* logging to see the exact path and reason. A common cause is a hand-edited `item_wiki.json` with **trailing commas**, which strict JSON rejects.
 
 **Blank 3D viewport / OpenGL errors**
-Ensure your driver exposes OpenGL 4.x (`glxinfo | grep "OpenGL version"` on Linux). In a build, if the viewport is blank, rebuild with `--collect-all moderngl`.
+Make sure your driver exposes OpenGL 3.3+ (`glxinfo | grep "OpenGL version"` on Linux). In a self-made build, rebuild with `--collect-all moderngl --collect-all glcontext`.
 
-**Slow launch of a build**
-That's `--onefile` re-extracting itself each start. Rebuild with `--onedir` for near-instant launch.
+**Slow launch of a self-made build**
+That's `--onefile` re-extracting itself each start. Build with `--onedir` (as above) for a near-instant launch.
 
 ---
 
 ## Project layout
 
 ```
-app.py            entry point (window, theming, fonts, icon)
-main_window.py    main window, tabs, Settings, Item Wiki tab
-widgets.py        controls, panels, Save/Load bar, lazy texture loader
-viewer.py         ModernGL renderer (Na'vi + Ikran), shaders, pose skinning
+app.py            entry point (window, theming, fonts, icon; --game-source passthrough)
+main_window.py    main window, tabs, Settings, Quick Setup, Item Wiki tab, edge resizing
+widgets.py        controls, asset panels, Save/Load bar, lazy texture loader
+source_panel.py   Settings > Game Assets panel and the fetch progress popup
+game_source.py    game asset fetching: game/extractor detection, downloads, archive index, cache
+viewer.py         ModernGL renderer (Na'vi + Ikran), pose skinning
+gl_shaders.py     GLSL shaders
 mmb_loader.py     pure-numpy Snowdrop .mmb mesh reader
+stf_dds.py        STF / DDS texture decoder
 assets.py         config, asset resolution, resource paths
-recolor_core.py   CPU-reference recolour maths (mirrors the GLSL)
+recolor_core.py   CPU-reference recolour maths (mirrors the GLSL), .blueitemtype items
+patterns.py       .mcolorpattern / .mpatterncontrol / .mbansheepatterndata read/write
+theme.py          accent colours and theming
 wiki.py           Item Wiki data + rendering
-requirements.txt  runtime dependencies
+copy_assets.py    helper: copy just the files Pandora Paint uses out of a full export
 item_wiki.json    Item Wiki reference data
-icons/  fonts/     bundled UI resources
+icons/  fonts/    bundled UI resources
+.github/          build workflow and its test scripts
 ```
 
 ---
@@ -218,7 +280,10 @@ icons/  fonts/     bundled UI resources
 ## Credits
 
 - **Pandora Paint** by [SaintBaron](https://github.com/SaintBaron).
+- Game archive reading by **[Tsaheylu Extractor](https://github.com/JasperZebra/Tsaheylu_Extractor)**'s `sdf_reader` / `sdf_toc` (JasperZebra, MIT licence) — used from your extractor folder or downloaded from its official release, not bundled.
+- Oodle decompression on Linux/macOS by **ooz** ([powzix/ooz](https://github.com/powzix/ooz), Python bindings [pyooz](https://github.com/zao/pyooz), GPL-3) — downloaded on demand, not bundled.
 - `.mmb` mesh format reverse-engineering adapted from the **AFoP Mesh Tool** (AlexPo, JasperZebra, J-Lyt, SaintBaron).
 - Colour/shader behaviour derived from the game's own Snowdrop material shaders, reimplemented for previewing.
+- **Bebas Neue** font by Dharma Type (SIL Open Font License 1.1).
 
 *Pandora Paint is a fan-made asset tool and does not include or redistribute any* Avatar: Frontiers of Pandora *game content. All game assets and trademarks remain the property of their respective owners.*
