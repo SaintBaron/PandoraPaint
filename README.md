@@ -127,22 +127,45 @@ python -m PyInstaller --onedir --windowed --name PandoraPaint \
   app.py
 ```
 
-The result is in `dist/PandoraPaint/`; zip that folder to distribute it. Bundled data (`icons/`, `fonts/`, `item_wiki.json`) is located at runtime via a frozen-aware resolver, so it loads correctly from both source and the build. On Windows, verify Pillow's native decoder made it in with `Get-ChildItem -Recurse dist\PandoraPaint -Filter "_imaging*"` (it should list `_imaging...pyd`).
+**macOS:**
+
+```bash
+python -m PyInstaller --onedir --windowed --name PandoraPaint \
+  --icon "icons/pandora-paint-1024.png" \
+  --add-data "icons:icons" --add-data "fonts:fonts" --add-data "item_wiki.json:." \
+  --collect-all moderngl --collect-all glcontext \
+  app.py
+```
+
+> **Automated builds:** `.github/workflows/build.yml` builds and smoke-tests Linux, Windows and macOS (Apple Silicon + Intel) bundles on every push to `main`, and attaches them to a GitHub Release when you push a `v*` tag (`git tag v1.2.3 && git push origin v1.2.3`).
+
+The result is in `dist/PandoraPaint/` (`dist/PandoraPaint.app` on macOS); zip that folder to distribute it. Bundled data (`icons/`, `fonts/`, `item_wiki.json`) is located at runtime via a frozen-aware resolver, so it loads correctly from both source and the build. On Windows, verify Pillow's native decoder made it in with `Get-ChildItem -Recurse dist\PandoraPaint -Filter "_imaging*"` (it should list `_imaging...pyd`).
 
 ---
 
 ## First run & usage
 
-1. Launch the app and open **Settings**.
-2. Point the three asset panels at your extracted game files:
+1. On first launch, **Quick Setup** asks whether you have [Tsaheylu Extractor](https://github.com/JasperZebra/Tsaheylu_Extractor):
+   - **Yes** — point it at your extractor folder.
+   - **No - download it for me** — Pandora Paint downloads just the extractor's archive reader from its official release.
+   - **No thanks** — skip it and set your asset folders yourself (you can fetch later from **Settings → Game Assets**).
+
+   With either Yes, Pandora Paint finds your game install (Steam, Ubisoft Connect, Epic, or a Proton/Wine prefix), copies every game file it can use — the exact game bytes, laid out like an extractor export — into the **cache folder**, and sets that folder as the Ikran / Na'vi / Camo asset folder. From there it's the usual workflow: any folder or file in those panels can still be changed by hand.
+   - The cache folder defaults to `Game Assets` in your per-user data folder — `%LOCALAPPDATA%\PandoraPaint` on Windows, `~/Library/Application Support/PandoraPaint` on macOS, `~/.local/share/PandoraPaint` on Linux (`$XDG_DATA_HOME`) — and can be changed in Quick Setup or Settings. It can be a folder you already keep assets in; Pandora Paint only ever manages the files it fetched.
+   - Once fetched, the cache is **kept up to date automatically**: each launch checks the game, and after a patch the changed files are fetched again. Panels still pointing at the cache pick up the changes; folders or files you changed by hand are left alone.
+   - Every download is checked against a pinned fingerprint.
+   - Oodle (the game's compression): Windows uses the game's own DLL. On Linux / macOS that DLL can't load, so setup also downloads [ooz](https://github.com/zao/pyooz), an open-source Oodle decoder (GPL-3; fetched from PyPI, never bundled), without asking — there's nothing for the user to choose. Builds exist for Linux x64/arm64 (glibc and musl) and macOS (Apple Silicon and Intel). Power users can point `source.oodle_path` in `config.json` at a native `liboo2core` instead.
+
+   Without fetching, point the three asset panels at your own extracted files:
    - **Ikran Assets** — the banshee meshes/textures.
    - **Na'vi Assets** — the player head/body/hair/kuru meshes and textures.
-   - **Camo / Colour** — the `gearcamo_colorpalettes.rejuice` / `gearcolors_colorpalettes.rejuice` palettes.
+   - **Camo / Colour** — the `gearcamo_colorpalettes.rejuice` / `gearcolorpalettes_vanity.rejuice` palettes.
+2. The same pipeline works from a terminal: `python game_source.py setup`, then `python game_source.py fetch` (`status`, `check-decoder`, `download-extractor` and `download-decoder` also exist). In a built app: `PandoraPaint --game-source <command>`.
 3. Switch to the **Na'vi** or **Ikran** tab, pick colours/patterns, and watch the live preview update.
 4. **Save** a preset, or **export** the recoloured textures / colour pattern when you're happy.
 5. Browse the **Item Wiki** tab for a reference of every customization item, or export it to CSV from *Settings → Item Wiki*.
 
-Pandora Paint never modifies your source files — it reads them and writes new output to your chosen export folder.
+Pandora Paint never modifies your game files — it reads them and writes new output to your chosen export folder.
 
 ---
 

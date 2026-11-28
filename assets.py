@@ -28,6 +28,43 @@ def resource_path(*parts):
     return os.path.join(resource_dir(), *parts)
 
 
+def atomic_write(path, data, encoding="utf-8", newline=None):
+    """Write `data` (bytes or str) to `path` atomically: write a temp file in the same folder, flush
+    it to disk, then os.replace() it over the target. A crash, a full disk, or an exception while
+    serialising can then never leave a truncated / half-written file behind - which matters because
+    Overwrite mode writes straight over the user's own game files, and a half-written config.json
+    used to be read back as {} (every setting silently lost)."""
+    import tempfile
+
+    if isinstance(data, str):
+        if newline is not None and newline != "":
+            data = data.replace("\n", newline)
+        data = data.encode(encoding)
+    d = os.path.dirname(os.path.abspath(path))
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix="." + os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.path.exists(path):
+            try:  # keep the original file's permissions (mkstemp creates it 0600)
+                import shutil
+
+                shutil.copymode(path, tmp)
+            except OSError:
+                pass
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    return path
+
+
 IMG_EXT = (".dds", ".png", ".tga", ".jpg", ".jpeg")
 
 
@@ -127,11 +164,17 @@ def slot_filter(slot):
 # ----------------------------------------------------------------- paths/config
 def _default_config_dir():
     """The OS-default config directory (XDG/APPDATA/PandoraPaint). The relocation pointer always
-    lives HERE so the app can always find where the real config was moved to."""
+    lives HERE so the app can always find where the real config was moved to.
+    PANDORAPAINT_CONFIG_DIR overrides it (portable installs, CI smoke tests)."""
+    override = os.environ.get("PANDORAPAINT_CONFIG_DIR")
+    if override:
+        return override
     if os.name == "nt":
         base = os.environ.get("APPDATA") or os.path.join(
             os.path.expanduser("~"), "AppData", "Roaming"
         )
+    elif sys.platform == "darwin":  # macOS convention (no macOS build has shipped before this)
+        base = os.path.join(os.path.expanduser("~"), "Library", "Application Support")
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(
             os.path.expanduser("~"), ".config"
@@ -144,8 +187,9 @@ def config_dir():
     it can be relocated (Settings -> Config file -> Change...): a '.config_location' pointer file at
     the default location records the chosen directory, so the GUI and any helper script resolve the
     SAME config.json.
-        Linux/macOS : $XDG_CONFIG_HOME/PandoraPaint  (default ~/.config/PandoraPaint)
-        Windows     : %APPDATA%\\PandoraPaint
+        Linux   : $XDG_CONFIG_HOME/PandoraPaint  (default ~/.config/PandoraPaint)
+        macOS   : ~/Library/Application Support/PandoraPaint
+        Windows : %APPDATA%\\PandoraPaint
     """
     global _RESOLVED_CONFIG_DIR
     if _RESOLVED_CONFIG_DIR is None:
@@ -175,11 +219,9 @@ def set_config_dir(new_dir):
     global _RESOLVED_CONFIG_DIR
     cfg = load_config(mutable=True)  # snapshot the current config before switching
     os.makedirs(new_dir, exist_ok=True)
-    try:
-        with open(os.path.join(new_dir, "config.json"), "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
-    except OSError:
-        pass
+    # If the config can't be written to the new location, do NOT repoint to it: the pointer would
+    # then lead to a folder with no config.json and every setting would appear lost.
+    atomic_write(os.path.join(new_dir, "config.json"), json.dumps(cfg, indent=2))
     default = _default_config_dir()
     os.makedirs(default, exist_ok=True)
     try:
@@ -247,8 +289,7 @@ def load_config(mutable=False):
 
 def save_config(cfg):
     try:
-        with open(config_path(), "w", encoding="utf-8") as f:
-            json.dump(cfg, f, indent=2)
+        atomic_write(config_path(), json.dumps(cfg, indent=2))
         logging.getLogger("pandorapaint.assets").debug("config saved -> %s", config_path())
     except Exception:
         logging.getLogger("pandorapaint.assets").exception("failed to save config")
@@ -515,28 +556,44 @@ def _rank(slot, path):
     return (var, typ, stem)
 
 
-def scan_folder(folder, progress=None):
+def _walk_listing(folder, files=None):
+    """Yield (dirpath, [filenames]) like os.walk(folder). With `files` (an iterable of full paths
+    that need not exist yet) the listing comes from that instead of the disk - game_source uses
+    this to run the normal resolvers over the game's archive index BEFORE extracting anything, so
+    Automatic mode only pulls the files these scans would actually pick."""
+    if files is None:
+        if folder and os.path.isdir(folder):
+            yield from ((dp, fs) for dp, _d, fs in os.walk(folder))
+        return
+    by_dir = {}
+    for p in files:
+        d, f = os.path.split(p)
+        by_dir.setdefault(d, []).append(f)
+    yield from by_dir.items()
+
+
+def scan_folder(folder, progress=None, files=None):
     """Recursively scan `folder`; return (slots, models) - best path per slot plus every banshee model found.
 
     `progress`, if given, is called as progress(files_seen) periodically during the walk (off the UI
-    thread) so a caller can drive a progress bar; keep the callback cheap/safe."""
+    thread) so a caller can drive a progress bar; keep the callback cheap/safe. `files` replaces
+    the disk walk with a given path listing (see _walk_listing)."""
     slots, models = {}, []
     seen = 0
-    if folder and os.path.isdir(folder):
-        for dp, _d, fs in os.walk(folder):
-            for f in sorted(fs):
-                seen += 1
-                if progress is not None and (seen & 0x3FF) == 0:
-                    progress(seen)
-                slot = classify(f)
-                if slot is None:
-                    continue
-                p = os.path.join(dp, f)
-                if slot == "model":
-                    models.append(p)
-                cur = slots.get(slot)
-                if cur is None or _rank(slot, p) < _rank(slot, cur):
-                    slots[slot] = p
+    for dp, fs in _walk_listing(folder, files):
+        for f in sorted(fs):
+            seen += 1
+            if progress is not None and (seen & 0x3FF) == 0:
+                progress(seen)
+            slot = classify(f)
+            if slot is None:
+                continue
+            p = os.path.join(dp, f)
+            if slot == "model":
+                models.append(p)
+            cur = slots.get(slot)
+            if cur is None or _rank(slot, p) < _rank(slot, cur):
+                slots[slot] = p
     if progress is not None:
         progress(seen)
     return slots, models
@@ -1164,7 +1221,7 @@ def navi_slot_filter(slot):
     return "Texture (*.dds *.png *.tga);;All files (*)"
 
 
-def scan_navi_folder(folder, progress=None):
+def scan_navi_folder(folder, progress=None, files=None):
     """Walk `folder` ONCE and resolve every Na'vi slot (both genders for head/body, shared for
     eye/hair) + collect colour-item paths. Returns {"folder", "slots": {slot: path}, "colors": []}.
 
@@ -1175,12 +1232,12 @@ def scan_navi_folder(folder, progress=None):
     can drive a progress bar; it is invoked off the UI thread, so the callback must be cheap/safe.
     """
     out = {"folder": folder or "", "slots": {}, "colors": [], "tex_by_basename": {}}
-    if not folder or not os.path.isdir(folder):
+    if files is None and (not folder or not os.path.isdir(folder)):
         return out
     meshes, texes = [], []  # (stem, path)
     by_base = {}  # basename (no ext, lower) -> [path, ...] for item texture_targets
     seen = 0
-    for dp, _d, fs in os.walk(folder):
+    for dp, fs in _walk_listing(folder, files):
         for f in fs:
             seen += 1
             if progress is not None and (seen & 0x3FF) == 0:  # every 1024 files

@@ -12,7 +12,10 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QSurfaceFormat, QFont, QFontDatabase
 from PyQt6.QtWidgets import QApplication
 
-from widgets import QSS
+# app_icon lives in widgets.py so main_window can use it without importing this entry script a
+# second time ("python app.py" runs it as __main__, so "from app import ..." re-executed it as a
+# separate "app" module with its own icon cache).
+from widgets import QSS, app_icon
 from main_window import MainWindow
 import assets
 import logging
@@ -21,41 +24,21 @@ import theme
 log = logging.getLogger("pandorapaint.app")
 
 
-# Resolved at startup to the family name Qt assigns the bundled BebasNeue-Regular face (or None).
-BEBAS_FAMILY = None
+def _game_source_cli(args):
+    """`PandoraPaint --game-source <command>`: the game_source command line inside a built app
+    (status / fetch / setup / download-decoder / check-decoder ...). A windowed build has no
+    console streams, so output goes nowhere there; the exit code still tells you the result."""
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115
+    import game_source
 
-
-# App / window icon: a file in the icons/ folder (PNG preferred, then ICO).
-_ICON_FILE_NAMES = ("pandora-paint-1024.png", "pandora-paint.png", "pandora-paint.ico")
-
-
-def _icon_file_path():
-    here = os.path.dirname(os.path.abspath(__file__))
-    for name in _ICON_FILE_NAMES:
-        p = os.path.join(here, "icons", name)
-        if os.path.isfile(p):
-            return p
-    return None
-
-
-_ICON_CACHE = None
-
-
-def app_icon():
-    """Return the app QIcon from the branding file in icons/ (PNG preferred, then ICO). Returns an
-    empty QIcon if the file is missing (the app simply runs without a custom icon). Imports Qt lazily.
-    Cached: the source PNG is large, and this is called several times at startup (window icon + the
-    corner logo), so it is built once and reused."""
-    global _ICON_CACHE
-    if _ICON_CACHE is None:
-        from PyQt6.QtGui import QIcon
-
-        path = _icon_file_path()
-        _ICON_CACHE = QIcon(path) if path else QIcon()
-    return _ICON_CACHE
+    return game_source.main(args)
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--game-source":
+        sys.exit(_game_source_cli(sys.argv[2:]))
     assets.configure_logging()  # honour the saved logging toggle (off by default)
     log.info("Pandora Paint starting")
 
@@ -103,9 +86,7 @@ def main():
     # stack set above.
     def _load_family(filename):
         try:
-            path = os.path.join(
-                os.path.dirname(os.path.abspath(__file__)), "fonts", filename
-            )
+            path = assets.resource_path("fonts", filename)
             if os.path.isfile(path):
                 fid = QFontDatabase.addApplicationFont(path)
                 fams = QFontDatabase.applicationFontFamilies(fid) if fid != -1 else []
@@ -118,10 +99,6 @@ def main():
     # everything else - group-box titles, comboboxes, asset headings, section sub-titles - uses
     # the Inter stack set via app.setFont() above.
     _bebas_regular = _load_family("BebasNeue-Regular.ttf")
-    global BEBAS_FAMILY
-    BEBAS_FAMILY = (
-        _bebas_regular  # exposed so MainWindow's wordmark uses the same registered face
-    )
 
     _extra = ""
     if _bebas_regular:

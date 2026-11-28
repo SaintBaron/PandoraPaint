@@ -6,6 +6,7 @@ per-slot label tables, and the lazy-Pillow texture loader. MainWindow (main_wind
 entry point (app.py) build on these; nothing here depends on MainWindow."""
 
 from __future__ import annotations
+import functools
 import os
 import json
 import logging
@@ -289,6 +290,25 @@ class _TexDecodeTask(QRunnable):
         except Exception:
             arr = None
         self._signals.done.emit(self._key, self._role, self._gen, arr)
+
+
+# App / window icon: a file in the bundled icons/ folder (PNG preferred, then ICO).
+_ICON_FILE_NAMES = ("pandora-paint-1024.png", "pandora-paint.png", "pandora-paint.ico")
+_ICON_CACHE = None
+
+
+def app_icon():
+    """The app QIcon from the branding file in icons/ (empty QIcon if missing). Built once and
+    cached - the source PNG is large and this is used for the window icon and the corner logo."""
+    global _ICON_CACHE
+    if _ICON_CACHE is None:
+        path = next(
+            (p for p in (assets.resource_path("icons", n) for n in _ICON_FILE_NAMES)
+             if os.path.isfile(p)),
+            None,
+        )
+        _ICON_CACHE = QIcon(path) if path else QIcon()
+    return _ICON_CACHE
 
 
 def _dim_placeholder(field):
@@ -1332,7 +1352,20 @@ class _AssetFolderPanel(QWidget):
         efr.addWidget(set_btn)
         efr.addWidget(ef_open)
         layout.addLayout(efr)
+        self.set_folder_btn = set_btn
         return efr
+
+    def apply_source_folder(self, folder, scan=True):
+        """Point this panel at `folder` and re-resolve from it WITHOUT touching manual picks (used
+        when the fetched game cache becomes the asset folder). Subclasses implement
+        _apply_scan(); returns True if anything resolved."""
+        self.folder = folder or ""
+        if hasattr(self, "export_edit"):
+            self.export_edit.setText(self.folder)
+            self.export_edit.setToolTip(self.folder or "No asset folder set")
+        found = self._apply_scan(scan and bool(self.folder) and os.path.isdir(self.folder))
+        self._commit()
+        return found
 
 
 class AssetsPanel(_AssetFolderPanel):
@@ -1372,6 +1405,7 @@ class AssetsPanel(_AssetFolderPanel):
         )
         resync_btn.clicked.connect(self._resync)
         fr.addWidget(resync_btn)
+        self.resync_btn = resync_btn
         clear_btn = QPushButton("Clear manual picks")
         clear_btn.setStyleSheet(_warning_css())
         clear_btn.setToolTip(
@@ -1500,6 +1534,22 @@ class AssetsPanel(_AssetFolderPanel):
     def _set_export_folder(self):
         choose_export_folder(self, "Choose your extracted mod / asset folder")
 
+    def _apply_scan(self, scan):
+        # drop auto-detected paths (they belonged to the previous folder); manual picks stay
+        self.paths = {k: v for k, v in self.paths.items() if k in self.manual}
+        manual_models = [m for m in self.models if m == self.paths.get("model")]
+        self.models = manual_models
+        if not scan:
+            return False
+        slots, models =(scan_with_progress(self, assets.scan_folder, self.folder, "Ikran assets")
+                         if getattr(self, "_scan_with_dialog", False)
+                         else assets.scan_folder(self.folder))
+        for slot, p in slots.items():
+            if slot not in self.manual:
+                self.paths[slot] = p
+        self.models = manual_models + [m for m in models if m not in manual_models]
+        return bool(slots)
+
     def _resync(self):
         res = scan_export_folder(self, assets.scan_folder, "Ikran assets")
         if res is None:
@@ -1585,6 +1635,7 @@ class NaviAssetsPanel(_AssetFolderPanel):
         )
         resync_btn.clicked.connect(self._resync)
         fr.addWidget(resync_btn)
+        self.resync_btn = resync_btn
         clear_btn = QPushButton("Clear manual picks")
         clear_btn.setStyleSheet(_warning_css())
         clear_btn.setToolTip(
@@ -1823,6 +1874,16 @@ class NaviAssetsPanel(_AssetFolderPanel):
 
     def _set_export_folder(self):
         choose_export_folder(self, "Choose your extracted Na'vi asset folder")
+
+    def _apply_scan(self, scan):
+        # overrides live separately from the scan cache, so they survive untouched
+        if not scan:
+            self.cache = {}
+            return False
+        self.cache = (scan_with_progress(self, assets.scan_navi_folder, self.folder, "Na'vi assets")
+                      if getattr(self, "_scan_with_dialog", False)
+                      else assets.scan_navi_folder(self.folder))
+        return bool(self.cache.get("slots"))
 
     def _resync(self):
         res = scan_export_folder(self, assets.scan_navi_folder, "Na'vi assets")
@@ -3299,9 +3360,8 @@ class SaveLoadBar(QGroupBox):
         out = os.path.join(self._kind_dir(), name + ".json")
         payload = {"type": self.kind, "version": 1, "data": self._collect()}
         try:
-            with open(out, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2)
-        except OSError as e:
+            assets.atomic_write(out, json.dumps(payload, indent=2))
+        except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(
                 self, "Save failed", "Could not write the preset:\n\n%s" % e
             )
@@ -4213,14 +4273,58 @@ class TitleBar(QWidget):
     def sync_max_glyph(self):
         self._max.set_kind("restore" if self._win.isMaximized() else "max")
 
+    # Dragging: the system move is started only once the cursor has actually travelled past the
+    # platform drag threshold, NOT on the button press. Starting it on every press meant a plain
+    # click (e.g. just focusing the window) or the first half of a double-click kicked off the
+    # compositor's / Windows' modal move loop. On Windows that loop applies the min-track size and
+    # snap logic to a frameless WS_POPUP window, which is what left a full-monitor "ghost" window
+    # behind while the real window stayed normal-sized and draggable (multi-monitor bug report).
+    _press_pos = None  # local press point while a potential drag is pending
+    _manual_off = None  # cursor offset for the fallback (non-system) move
+
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
-            handle = self._win.windowHandle()
-            if handle is not None:
-                handle.startSystemMove()
+            self._press_pos = e.position().toPoint()
+            self._manual_off = None
+            e.accept()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if not (e.buttons() & Qt.MouseButton.LeftButton):
+            self._press_pos = self._manual_off = None
+            return super().mouseMoveEvent(e)
+        gpos = e.globalPosition().toPoint()
+        if self._manual_off is not None:  # fallback path: move the window ourselves
+            self._win.move(gpos - self._manual_off)
+            return
+        if self._press_pos is None:
+            return
+        if (e.position().toPoint() - self._press_pos).manhattanLength() < QApplication.startDragDistance():
+            return
+        press_x = self._press_pos.x()
+        self._press_pos = None
+        if self._win.isMaximized():
+            # Un-maximise first and keep the cursor at the same relative spot on the titlebar, so the
+            # restored window comes away under the pointer instead of jumping to its old position.
+            ratio = press_x / max(1, self.width())
+            self._win.showNormal()
+            self.sync_max_glyph()
+            new_w = self._win.width()
+            self._win.move(gpos.x() - int(new_w * ratio), gpos.y() - self.height() // 2)
+        handle = self._win.windowHandle()
+        if handle is not None and handle.startSystemMove():
+            return
+        # Platform can't do a system move (rare): fall back to moving the window by hand.
+        self._manual_off = gpos - self._win.frameGeometry().topLeft()
+
+    def mouseReleaseEvent(self, e):
+        self._press_pos = self._manual_off = None
+        super().mouseReleaseEvent(e)
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
+            self._press_pos = self._manual_off = None
             self._toggle_max()
 
 
@@ -4266,10 +4370,17 @@ class CamoPalette:
     tier: str = ""
     collection: str = ""
 
+@functools.lru_cache(maxsize=4)
+def _read_wiki_json(wiki_path: str) -> dict:
+    """Parse item_wiki.json (~1.6 MB) once per path; the camo editor's metadata and grouping both
+    read it, and used to parse it separately. Callers treat the result as read-only."""
+    with open(wiki_path, encoding="utf-8") as _f:
+        return json.load(_f)
+
+
 def _camo_wiki_meta(wiki_path: str) -> dict:
     """name -> {subtab, region, tier, collection} from the wiki gearcamo section."""
-    with open(wiki_path, encoding="utf-8") as _f:
-        w = json.load(_f)
+    w = _read_wiki_json(wiki_path)
     meta = {}
     for row in w.get("gearcamo", {}).get("items", []):
         f = row.get("fields") or {}
@@ -4374,8 +4485,9 @@ class RejuiceFile:
         d = os.path.dirname(target)
         if d:
             os.makedirs(d, exist_ok=True)  # reproduce any blue/.../ folders the caller built
-        with open(target, "wb") as fh:
-            fh.write(self.data)  # self.data is the full file (in-place edits), so this is faithful
+        # self.data is the full file (in-place edits), so this is faithful; atomic so an overwrite
+        # can never leave the user's original .rejuice truncated
+        assets.atomic_write(target, bytes(self.data))
         return target
 
     # preset save/load: snapshot + restore every palette's colours
@@ -4547,8 +4659,7 @@ class _PaletteSwatch(QPushButton):
 def _wiki_type_map(wiki_path: str, section: str) -> dict:
     """name -> type from a wiki section's items (used to group the camo editor like the wiki)."""
     try:
-        with open(wiki_path, encoding="utf-8") as _f:
-            w = json.load(_f)
+        w = _read_wiki_json(wiki_path)
     except Exception:  # noqa: BLE001
         return {}
     return {str(it.get("name") or "").strip(): str(it.get("type") or "")
@@ -5176,6 +5287,7 @@ class CamoAssetsPanel(_AssetFolderPanel):
         resync_btn.setToolTip("Re-scan the asset folder above for both rejuice files.")
         resync_btn.clicked.connect(self._resync)
         fr.addWidget(resync_btn)
+        self.resync_btn = resync_btn
         clear_btn = QPushButton("Clear manual picks")
         clear_btn.setStyleSheet(_warning_css())
         clear_btn.setToolTip("Drop the per-file overrides and fall back to folder auto-detect.")
@@ -5323,6 +5435,13 @@ class CamoAssetsPanel(_AssetFolderPanel):
         if self.folder:
             self._scan()
         self._commit()
+
+    def _apply_scan(self, scan):
+        # overrides (override / colors_override) are kept; only the detected files change
+        self.detected = self.colors_detected = ""
+        if scan:
+            self._scan()
+        return bool(self.detected or self.colors_detected)
 
     def _pick_one(self, _slot):
         start = self.override or self.folder or ""

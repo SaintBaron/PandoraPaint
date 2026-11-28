@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 import secrets
 from dataclasses import dataclass, field
+from assets import atomic_write as _atomic_write
 
 
 def _f(v):
@@ -106,8 +107,8 @@ class ColorPattern:
         return nl.join(body) + nl + "}" + self.trailing
 
     def save(self, path):
-        with open(path, "wb") as f:
-            f.write(self.dumps().encode("utf-8"))
+        # serialise first, then write atomically: never truncate the target if dumps() fails
+        _atomic_write(path, self.dumps().encode("utf-8"))
 
 
 # ============================================================ PatternControl
@@ -189,8 +190,8 @@ class PatternControl:
         return nl.join(body) + nl + "}" + self.trailing
 
     def save(self, path):
-        with open(path, "wb") as f:
-            f.write(self.dumps().encode("utf-8"))
+        # serialise first, then write atomically: never truncate the target if dumps() fails
+        _atomic_write(path, self.dumps().encode("utf-8"))
 
 
 # ============================================================ BansheePatternData
@@ -368,5 +369,5 @@ class BansheePatternData:
         return nl.join(out) + nl + "}" + self.trailing
 
     def save(self, path):
-        with open(path, "wb") as f:
-            f.write(self.dumps().encode("utf-8"))
+        # serialise first, then write atomically: never truncate the target if dumps() fails
+        _atomic_write(path, self.dumps().encode("utf-8"))

@@ -751,8 +751,9 @@ def update_blueitemtype_colors(
     if roughness is not None:
         text = _set_color_roughness(text, roughness)
     dest = out_path or path
-    with open(dest, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
+    from assets import atomic_write
+
+    atomic_write(dest, text)  # newline="" semantics: the text is written byte-for-byte
     return dest, changed
 
 

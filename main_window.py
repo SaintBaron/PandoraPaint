@@ -19,7 +19,7 @@ from PyQt6.QtCore import (
     QEvent,
     QEventLoop,
 )
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QCursor, QDesktopServices
 from PyQt6.QtWidgets import (
     QApplication,
     QWidget,
@@ -44,9 +44,11 @@ from PyQt6.QtWidgets import (
 )
 
 import assets
+import game_source
 import logging
 import theme
 from patterns import ColorPattern, PatternControl, BansheePatternData
+from source_panel import GameSourcePanel
 
 log = logging.getLogger("pandorapaint.main")
 
@@ -141,6 +143,140 @@ _AF_DESC = (
 )
 
 
+class _EdgeResizer(QObject):
+    """Resize the frameless main window from any edge or corner. An application-wide event filter
+    (child widgets - viewports, panels - cover the window's edges, so the window itself never
+    sees those mouse events) shows the resize cursor within MARGIN px of an edge and, on a left
+    press there, hands the resize to the window manager with QWindow.startSystemResize (KWin,
+    GNOME/Wayland, X11, Windows, macOS). If the platform refuses, the window is resized by hand."""
+
+    MARGIN = 6  # px from an edge that counts as "on the edge"
+    CORNER = 14  # px along each side of a corner that resize diagonally
+
+    _CURSORS = {
+        Qt.Edge.LeftEdge: Qt.CursorShape.SizeHorCursor,
+        Qt.Edge.RightEdge: Qt.CursorShape.SizeHorCursor,
+        Qt.Edge.TopEdge: Qt.CursorShape.SizeVerCursor,
+        Qt.Edge.BottomEdge: Qt.CursorShape.SizeVerCursor,
+    }
+
+    def __init__(self, win):
+        super().__init__(win)
+        self._win = win
+        self._cursor_set = False
+        self._manual = None  # (edges, start_global_pos, start_geometry) while hand-resizing
+
+    def edges_at(self, gpos):
+        """The window edges under global point `gpos` (an empty Qt.Edge if none)."""
+        w = self._win
+        if w.isMaximized() or w.isFullScreen():
+            return Qt.Edge(0)
+        p = w.mapFromGlobal(gpos)
+        x, y, wd, ht = p.x(), p.y(), w.width(), w.height()
+        if x < 0 or y < 0 or x >= wd or y >= ht:
+            return Qt.Edge(0)
+        m, c = self.MARGIN, self.CORNER
+        near_l, near_r, near_t, near_b = x < m, x >= wd - m, y < m, y >= ht - m
+        edges = Qt.Edge(0)
+        # corners get a larger hit area along both sides, so they're easy to grab
+        if (near_l or near_r) and (y < c or y >= ht - c):
+            near_t, near_b = y < c, y >= ht - c
+        if (near_t or near_b) and (x < c or x >= wd - c):
+            near_l, near_r = x < c, x >= wd - c
+        if near_l:
+            edges |= Qt.Edge.LeftEdge
+        elif near_r:
+            edges |= Qt.Edge.RightEdge
+        if near_t:
+            edges |= Qt.Edge.TopEdge
+        elif near_b:
+            edges |= Qt.Edge.BottomEdge
+        return edges
+
+    def _cursor_for(self, edges):
+        E = Qt.Edge
+        if edges in (E.LeftEdge | E.TopEdge, E.RightEdge | E.BottomEdge):
+            return Qt.CursorShape.SizeFDiagCursor
+        if edges in (E.RightEdge | E.TopEdge, E.LeftEdge | E.BottomEdge):
+            return Qt.CursorShape.SizeBDiagCursor
+        for e, shape in self._CURSORS.items():
+            if edges & e:
+                return shape
+        return None
+
+    def _set_cursor(self, shape):
+        if shape is None:
+            if self._cursor_set:
+                QApplication.restoreOverrideCursor()
+                self._cursor_set = False
+            return
+        if self._cursor_set:
+            QApplication.changeOverrideCursor(QCursor(shape))
+        else:
+            QApplication.setOverrideCursor(QCursor(shape))
+            self._cursor_set = True
+
+    def start_resize(self, edges):
+        """Ask the window manager to run the resize; False if the platform can't."""
+        handle = self._win.windowHandle()
+        return bool(handle is not None and handle.startSystemResize(edges))
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress,
+                     QEvent.Type.MouseButtonRelease, QEvent.Type.Leave):
+            return False
+        if self._manual is not None:  # hand-resizing (platform without a system resize)
+            if t == QEvent.Type.MouseMove:
+                self._manual_step(ev.globalPosition().toPoint())
+                return True
+            if t == QEvent.Type.MouseButtonRelease:
+                self._manual = None
+                self._set_cursor(None)
+                return True
+            return False
+        if not isinstance(obj, QWidget) or obj.window() is not self._win:
+            if t == QEvent.Type.MouseMove:
+                self._set_cursor(None)  # pointer is over a popup / dialog / other window
+            return False
+        if t == QEvent.Type.Leave:
+            if obj is self._win:
+                self._set_cursor(None)
+            return False
+        if t == QEvent.Type.MouseMove:
+            if ev.buttons() != Qt.MouseButton.NoButton:
+                return False  # a drag in progress inside the window: leave it alone
+            self._set_cursor(self._cursor_for(self.edges_at(ev.globalPosition().toPoint())))
+            return False
+        if t == QEvent.Type.MouseButtonPress and ev.button() == Qt.MouseButton.LeftButton:
+            gpos = ev.globalPosition().toPoint()
+            edges = self.edges_at(gpos)
+            if not edges:
+                return False
+            if not self.start_resize(edges):
+                self._manual = (edges, gpos, self._win.geometry())
+            return True  # the press belongs to the resize, not the widget under the edge
+        return False
+
+    def _manual_step(self, gpos):
+        edges, start, g0 = self._manual
+        dx, dy = gpos.x() - start.x(), gpos.y() - start.y()
+        w = self._win
+        min_w, min_h = max(w.minimumWidth(), 200), max(w.minimumHeight(), 150)
+        x, y, wd, ht = g0.x(), g0.y(), g0.width(), g0.height()
+        if edges & Qt.Edge.LeftEdge:
+            nw = max(min_w, wd - dx)
+            x, wd = x + (wd - nw), nw
+        elif edges & Qt.Edge.RightEdge:
+            wd = max(min_w, wd + dx)
+        if edges & Qt.Edge.TopEdge:
+            nh = max(min_h, ht - dy)
+            y, ht = y + (ht - nh), nh
+        elif edges & Qt.Edge.BottomEdge:
+            ht = max(min_h, ht + dy)
+        w.setGeometry(x, y, wd, ht)
+
+
 class MainWindow(QMainWindow):
     _SUBTAB_TOP_GAP = 12  # top gap under the main tab row (tab-page top margin)
     # Drop the first side-tab so its TOP edge lines up with the top of the viewer legend. The legend
@@ -163,13 +299,13 @@ class MainWindow(QMainWindow):
         self.resize(1440, 920)
         # never open larger than the screen, or the right panel runs off-screen
         # (small displays / VMs). Stays freely resizable afterwards.
-        _scr = QApplication.primaryScreen()
+        _scr = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         if _scr is not None:
             _av = _scr.availableGeometry()
             self.resize(min(1440, _av.width() - 40), min(920, _av.height() - 80))
         self.setAcceptDrops(True)
         from viewer import BansheeViewer
-        from app import app_icon  # icon now lives in the entry point (app.py)
+        from widgets import app_icon
 
         self.setWindowIcon(app_icon())
         self.viewer = BansheeViewer()
@@ -326,6 +462,9 @@ class MainWindow(QMainWindow):
 
         # right pane: model path bar + legend (top) | viewer | animation picker (bottom)
         right = QWidget()
+        # explicit small minimum: the viewer column must be able to shrink so the whole window
+        # still fits a 1280px-wide desktop (e.g. 1920x1080 at 150% scaling)
+        right.setMinimumWidth(220)
         rcol = QVBoxLayout(right)
         rcol.setContentsMargins(8, 8, 8, 8)
         rcol.setSpacing(8)
@@ -352,6 +491,10 @@ class MainWindow(QMainWindow):
         legend.setObjectName("legend")
         legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
         legend.setFixedHeight(30)
+        # Don't let this one-line hint set the viewer column's minimum width (it alone added ~370px
+        # to the window's minimum, pushing it past the width of 1280px-wide / 150%-scaled monitors).
+        legend.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        legend.setMinimumWidth(0)
         rcol.addWidget(legend)
         self._banshee_view_holder = QWidget()
         _bvh = QVBoxLayout(self._banshee_view_holder)
@@ -494,6 +637,10 @@ class MainWindow(QMainWindow):
         shl.addWidget(self._titlebar)
         shl.addWidget(self.tabs, 1)
         self.setCentralWidget(shell)
+        # resize from every edge / corner of the frameless window (the grip below stays as the
+        # visible affordance in the bottom-right corner)
+        self._edge_resizer = _EdgeResizer(self)
+        QApplication.instance().installEventFilter(self._edge_resizer)
         # resize affordance for the frameless window (compositor-driven via QSizeGrip)
         self._grip = QSizeGrip(shell)
         self._grip.setFixedSize(16, 16)
@@ -530,6 +677,9 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, self._prompt_first_export_folder)
 
         self._restore_geometry()
+        if hasattr(self, "source_panel") and not first_run:
+            # once a cache was fetched, keep it in step with the game (refresh after a patch)
+            QTimer.singleShot(300, self.source_panel.startup)
         self._on_tab_changed(self.tabs.currentIndex())
         # Force the accent across the freshly-built UI. app.py themes the sheet at startup, but this
         # guarantees it even if that wiring is stale/missing - and any lazy tabs built later inherit
@@ -698,6 +848,9 @@ class MainWindow(QMainWindow):
         # change and switched to "navi" mode - one GL context, no second-widget conflict.
 
         right = QWidget()
+        # explicit small minimum: the viewer column must be able to shrink so the whole window
+        # still fits a 1280px-wide desktop (e.g. 1920x1080 at 150% scaling)
+        right.setMinimumWidth(220)
         rcol = QVBoxLayout(right)
         rcol.setContentsMargins(8, 8, 8, 8)
         rcol.setSpacing(8)
@@ -718,6 +871,10 @@ class MainWindow(QMainWindow):
         legend.setObjectName("legend")
         legend.setAlignment(Qt.AlignmentFlag.AlignCenter)
         legend.setFixedHeight(30)
+        # Don't let this one-line hint set the viewer column's minimum width (it alone added ~370px
+        # to the window's minimum, pushing it past the width of 1280px-wide / 150%-scaled monitors).
+        legend.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        legend.setMinimumWidth(0)
         rcol.addWidget(legend)
         self._navi_view_holder = QWidget()
         _nvh = QVBoxLayout(self._navi_view_holder)
@@ -837,7 +994,7 @@ class MainWindow(QMainWindow):
                 Qt.TransformationMode.SmoothTransformation,
             )
         else:
-            from app import app_icon
+            from widgets import app_icon
 
             pm = app_icon().pixmap(72)
         if pm.isNull():
@@ -845,29 +1002,25 @@ class MainWindow(QMainWindow):
         img = pm.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         src = QColor("#E1E9E7")  # the recolourable fill
         dst = QColor(theme.accent_active())
-        sr, sg, sb = src.red(), src.green(), src.blue()
-        dr, dg, db = dst.red(), dst.green(), dst.blue()
+        # Vectorised with numpy (was a per-pixel pixelColor/setPixelColor loop - ~10k+ Qt calls on
+        # every startup and accent change). Format_ARGB32 is B,G,R,A bytes in memory (little-endian).
+        h_, w_, bpl = img.height(), img.width(), img.bytesPerLine()
+        ptr = img.bits()
+        ptr.setsize(img.sizeInBytes())
+        buf = np.frombuffer(ptr, np.uint8).reshape(h_, bpl)[:, : w_ * 4].reshape(h_, w_, 4)
+        bgr = buf[..., :3].astype(np.float32)
+        alpha = buf[..., 3]
+        src_bgr = np.array([src.blue(), src.green(), src.red()], np.float32)
+        dst_bgr = np.array([dst.blue(), dst.green(), dst.red()], np.float32)
         # tol < distance(#E1E9E7, #FFFFFF) == 44.3, so the white outline is never tinted.
         tol = 34.0
-        for y in range(img.height()):
-            for x in range(img.width()):
-                c = img.pixelColor(x, y)
-                a = c.alpha()
-                if a == 0:
-                    continue
-                dist = (
-                    (c.red() - sr) ** 2 + (c.green() - sg) ** 2 + (c.blue() - sb) ** 2
-                ) ** 0.5
-                if dist <= tol:
-                    k = 1.0 - dist / tol  # 1 at exact #E1E9E7, fading to 0 at the edge
-                    # MULTIPLY the accent onto this pixel (overlay), blended in by k for clean AA.
-                    mr = c.red() * dr / 255.0
-                    mg = c.green() * dg / 255.0
-                    mb = c.blue() * db / 255.0
-                    nr = round(c.red() * (1 - k) + mr * k)
-                    ng = round(c.green() * (1 - k) + mg * k)
-                    nb = round(c.blue() * (1 - k) + mb * k)
-                    img.setPixelColor(x, y, QColor(nr, ng, nb, a))
+        dist = np.sqrt(((bgr - src_bgr) ** 2).sum(axis=2))
+        k = np.where((alpha > 0) & (dist <= tol), 1.0 - dist / tol, 0.0)[..., None]
+        # MULTIPLY the accent onto the matched pixels (overlay), blended in by k for clean AA.
+        tinted = bgr * (1.0 - k) + (bgr * dst_bgr / 255.0) * k
+        new_bgra = buf.copy()
+        new_bgra[..., :3] = np.clip(np.rint(tinted), 0, 255).astype(np.uint8)
+        img = QImage(new_bgra.data, w_, h_, w_ * 4, QImage.Format.Format_ARGB32).copy()
         out = QPixmap.fromImage(img)
         out.setDevicePixelRatio(dpr)
         logo.setPixmap(out)
@@ -885,6 +1038,44 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, e):
         super().resizeEvent(e)
         self._reposition_grip()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not getattr(self, "_screen_hooked", False):
+            handle = self.windowHandle()
+            if handle is not None:
+                self._screen_hooked = True
+                # Re-fit when the window lands on a different monitor (different size / scale).
+                # Deferred so it never fights an in-progress system move or the DPI-change resize.
+                handle.screenChanged.connect(
+                    lambda _s: QTimer.singleShot(0, lambda: self._fit_to_screen(move=False))
+                )
+            QTimer.singleShot(0, self._fit_to_screen)
+
+    def _fit_to_screen(self, move=True):
+        """Keep the (frameless) window inside its monitor's available area. A restored geometry
+        from another monitor layout, a lower-resolution / higher-scale second monitor, or a DPI
+        change while crossing monitors could otherwise leave the window larger than the screen it
+        is on - which on Windows shows up as a full-monitor 'ghost' region next to the real window.
+        Size is clamped first; with move=True the window is also pulled fully on-screen."""
+        if self.isMaximized() or self.isFullScreen():
+            return
+        scr = self.screen() or QApplication.screenAt(self.frameGeometry().center())
+        scr = scr or QApplication.primaryScreen()
+        if scr is None:
+            return
+        av = scr.availableGeometry()
+        min_w, min_h = self.minimumWidth(), self.minimumHeight()
+        w = max(min(self.width(), av.width()), min(min_w, av.width()))
+        h = max(min(self.height(), av.height()), min(min_h, av.height()))
+        if (w, h) != (self.width(), self.height()):
+            self.resize(w, h)
+        if move:
+            fg = self.frameGeometry()
+            x = min(max(fg.x(), av.left()), max(av.left(), av.right() + 1 - fg.width()))
+            y = min(max(fg.y(), av.top()), max(av.top(), av.bottom() + 1 - fg.height()))
+            if (x, y) != (fg.x(), fg.y()):
+                self.move(x, y)
 
     def changeEvent(self, e):
         super().changeEvent(e)
@@ -1716,6 +1907,9 @@ class MainWindow(QMainWindow):
 
         v.addWidget(cfgbox)
 
+        # ---- where the assets come from: Automatic (from the game) or Manual (the panels below) ----
+        v.addWidget(self._build_source_box())
+
         # ---- Ikran assets: a titled section (QGroupBox), matching the Configuration box ----
         self.assets_panel = AssetsPanel(
             on_changed=self._on_assets_changed, on_reset=self._reset_banshee_assets
@@ -1816,7 +2010,7 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Export Item Wiki", "Couldn't load the item wiki data.")
             return
 
-        start = assets.get_setting("export_folder", "") or os.path.expanduser("~")
+        start = assets.export_folder() or os.path.expanduser("~")
         default = os.path.join(start, "item_wiki_csv.zip")
         path, _ = QFileDialog.getSaveFileName(
             self, "Export Item Wiki", default, "Zip archive (*.zip)"
@@ -2689,7 +2883,15 @@ class MainWindow(QMainWindow):
         )
         if not d:
             return
-        assets.set_config_dir(d)
+        try:
+            assets.set_config_dir(d)
+        except OSError as e:
+            QMessageBox.warning(
+                self, "Config not moved",
+                "Could not write config.json to that folder, so the config was left where it is."
+                "\n\n%s" % e,
+            )
+            return
         if hasattr(self, "cfg_path_edit"):
             self.cfg_path_edit.setText(assets.config_path())
             self.cfg_path_edit.setToolTip(assets.config_path())
@@ -2809,6 +3011,131 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(idx)
             combo.blockSignals(False)
 
+    # ---- Quick Setup: game assets (fetch the game files with Tsaheylu Extractor) ----
+    def _first_run_game_assets_section(self, dlg, lay, _legend):
+        """Builds the Game assets block of the Quick Setup dialog; returns its widgets/state."""
+        from PyQt6.QtWidgets import QComboBox, QLabel, QLineEdit, QPushButton, QWidget
+
+        found_ext = game_source.current_extractor_dir()
+        found_game = game_source.current_game_dir()
+
+        def _row(edit, pick, holder=None):
+            r = QHBoxLayout(holder) if holder is not None else QHBoxLayout()
+            r.setContentsMargins(22, 0, 0, 0)
+            r.addWidget(edit, 1)
+            b = QPushButton("Choose…")
+            b.setFixedWidth(104)
+            b.clicked.connect(pick)
+            r.addWidget(b)
+            if holder is None:
+                lay.addLayout(r)
+            return b
+
+        def _dir_edit(text, placeholder):
+            e = QLineEdit(text or "")
+            e.setReadOnly(True)
+            e.setPlaceholderText(placeholder)
+            e.setToolTip(text or "")
+            return e
+
+        def _picker(edit, title_):
+            def pick():
+                d = QFileDialog.getExistingDirectory(dlg, title_, edit.text() or "")
+                if d:
+                    edit.setText(d)
+                    edit.setToolTip(d)
+            return pick
+
+        # same layout as the Anti-aliasing / Texture filtering dropdowns: subtitle, dropdown, legend
+        lay.addWidget(QLabel("Game assets - do you have Tsaheylu Extractor?"))
+        mode = QComboBox()
+        for text, key in (("Yes - I have Tsaheylu Extractor", "have"),
+                          ("No - download it for me", "download"),
+                          ("No thanks - I'll set my asset folders myself", "no")):
+            mode.addItem(text, key)
+        mode.setCurrentIndex(mode.findData("download"))
+        mrow = QHBoxLayout()
+        mrow.setContentsMargins(0, 0, 0, 0)
+        mrow.addWidget(mode)
+        mrow.addStretch(1)
+        lay.addLayout(mrow)
+
+        # the extractor folder picker only appears for "Yes"
+        ext_holder = QWidget()
+        ext_edit = _dir_edit(found_ext, "Your Tsaheylu Extractor folder (with Tsaheylu_Extractor.exe)")
+        _row(ext_edit, _picker(ext_edit, "Choose your Tsaheylu Extractor folder"), ext_holder)
+        lay.addWidget(ext_holder)
+
+        rel = game_source.EXTRACTOR_RELEASE
+        lay.addWidget(_legend(
+            "Pandora Paint can read the files it needs straight from your game with Tsaheylu "
+            "Extractor, so you don't have to extract them yourself.\n"
+            "\u2022 Download: gets the official release (~%d MB, verified) and keeps only its "
+            "archive reader.\n"
+            "\u2022 Yes: choose your extractor folder.\n"
+            "\u2022 No thanks: use your own files; you can fetch later in Settings > Game Assets."
+            % (rel["size"] >> 20)))
+
+        lay.addWidget(QLabel("Game folder"))
+        game_edit = _dir_edit(found_game, "Not found - choose your Avatar: Frontiers of Pandora folder")
+        game_btn = _row(game_edit, _picker(game_edit, "Choose the Avatar: Frontiers of Pandora folder"))
+
+        lay.addWidget(QLabel("Cache folder"))
+        cache_edit = _dir_edit(game_source.cache_dir(), "")
+        cache_btn = _row(cache_edit, _picker(
+            cache_edit, "Choose where fetched game files go (it becomes your asset folder)"))
+        lay.addWidget(_legend(
+            "Fetched files go here and become your asset folder in Settings (any path can still "
+            "be changed). Kept up to date with the game on every launch."))
+
+        def _sync():
+            key = mode.currentData()
+            ext_holder.setVisible(key == "have")
+            for w in (game_edit, game_btn, cache_edit, cache_btn):
+                w.setEnabled(key != "no")
+
+        mode.currentIndexChanged.connect(lambda *_: _sync())
+        _sync()
+
+        def choice():
+            return mode.currentData() or "no"
+
+        return {"choice": choice, "ext": ext_edit, "game": game_edit, "cache": cache_edit}
+
+    def _apply_first_run_game_assets(self, ga, accepted):
+        """After Quick Setup: save the game-asset choices, then download what's missing and fetch
+        (progress shows in Settings > Game Assets). Cancel / 'No thanks' changes nothing."""
+        panel = getattr(self, "source_panel", None)
+        if panel is None:
+            return
+        choice = ga["choice"]() if accepted else "no"
+        if choice == "no":
+            return
+        changes = {"cache_dir": ga["cache"].text().strip() or game_source.default_cache_dir()}
+        game = game_source.resolve_game_dir(ga["game"].text().strip())
+        if game:
+            changes["game_dir"] = game
+        if choice == "have":
+            ext = game_source.resolve_extractor_dir(ga["ext"].text().strip())
+            if not ext:
+                QMessageBox.warning(
+                    self, "Game assets",
+                    "That isn't a Tsaheylu Extractor folder (it should contain sdf_reader.py and "
+                    "sdf_toc.py next to Tsaheylu_Extractor.exe). Choose it in Settings > Game "
+                    "Assets, or use Download there.")
+                game_source.update_settings(**changes)
+                panel.update_status()
+                return
+            changes["extractor_dir"] = ext
+        game_source.update_settings(**changes)
+        panel.update_status()
+        want_reader = choice == "download"
+        want_ooz = game_source.needs_ooz()
+        # the user already agreed in the dialog, so no second confirmation (the decoder some
+        # platforms need is fetched silently alongside)
+        QTimer.singleShot(0, lambda: panel.run_setup(want_reader, want_ooz, then_fetch=True,
+                                                     confirm=False, popup=True))
+
     def _show_first_run_setup(self):
         """First-launch quick-setup dialog. Presents the enable/disable options (with descriptions),
         the AA/AF dropdowns, and the Export Folder picker - all pre-set to their defaults. Save
@@ -2869,6 +3196,8 @@ class MainWindow(QMainWindow):
         def _cur_bool(wattr, fallback):
             w = getattr(self, wattr, None)
             return bool(w.isChecked()) if w is not None else bool(fallback)
+
+        ga = self._first_run_game_assets_section(dlg, lay, _legend)
 
         boxes = []
         for label, default, wattr, hattr, desc in _FIRST_RUN_BOOLS:
@@ -2981,6 +3310,7 @@ class MainWindow(QMainWindow):
         assets.set_setting("first_run_done", True)
         # merged in -> make sure the old standalone export prompt never fires
         assets.set_setting("export_prompted", True)
+        self._apply_first_run_game_assets(ga, accepted)
         log.info(
             "first-run quick-setup applied (saved=%s, export_folder=%s)",
             accepted, bool(exp_path),
@@ -3128,6 +3458,51 @@ class MainWindow(QMainWindow):
         assets.set_setting("viewer_left", bool(on))
         self._apply_viewer_side()  # flip the Na'vi / Ikran / Camo splits live
 
+    # ---- Game Assets: fetch the game files with Tsaheylu Extractor into the cache folder ----
+    def _build_source_box(self):
+        self.source_panel = GameSourcePanel(on_fetched=self._apply_game_cache)
+        box = QGroupBox("Game Assets")
+        bl = QVBoxLayout(box)
+        bl.setContentsMargins(10, 8, 10, 8)
+        bl.setSpacing(6)
+        bl.addWidget(self.source_panel)
+        return box
+
+    def _asset_panels(self):
+        return [
+            (k, getattr(self, attr))
+            for k, attr in (("ikran", "assets_panel"), ("navi", "navi_assets_panel"),
+                            ("camo", "camo_assets_panel"))
+            if getattr(self, attr, None) is not None
+        ]
+
+    def _apply_game_cache(self, root, repoint=True):
+        """The fetched game files are in `root` (laid out like an extractor export).
+        repoint=True (the user fetched): make it the asset folder of the Ikran / Na'vi / Camo
+        panels and resolve from it exactly as if they had picked that folder. repoint=False (the
+        launch-time refresh after a game patch): only re-resolve the panels still pointing at it -
+        a folder the user changed by hand is left alone. Individually picked files are always kept
+        and every path stays editable."""
+        same = lambda a, b: os.path.normcase(os.path.abspath(a)) == os.path.normcase(  # noqa: E731
+            os.path.abspath(b))
+        if isinstance(repoint, str):  # the cache moved: follow it from the old folder only
+            panels = [(k, p) for k, p in self._asset_panels()
+                      if p.folder and (same(p.folder, repoint) or same(p.folder, root))]
+        else:
+            panels = [(k, p) for k, p in self._asset_panels()
+                      if repoint or (p.folder and same(p.folder, root))]
+        found = [key for key, panel in panels if panel.apply_source_folder(root)]
+        log.info("game cache applied (%s) from %s", ", ".join(found) or "nothing", root)
+        if repoint is True:
+            self.statusBar().showMessage(
+                "Game assets fetched and set as your asset folders (%s)." % ", ".join(found)
+                if found else
+                "The fetched files didn't resolve any assets - check Settings > Game Assets.", 8000)
+        elif found:
+            self.statusBar().showMessage(
+                "Asset folders moved to the new cache folder." if isinstance(repoint, str)
+                else "Game assets updated after a game patch.", 6000)
+
     # ---- Camo assets (gearcamo_colorpalettes.rejuice): mirrors the other asset sections ----
     def _build_camo_assets_box(self):
         self.camo_assets_panel = CamoAssetsPanel(
@@ -3203,6 +3578,16 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self._save_geometry()
+        sp = getattr(self, "source_panel", None)
+        if sp is not None and sp.busy():
+            # stop a running fetch/download, or the process would linger after the window closes
+            # (the thread pool waits for its jobs at exit); everything written so far is complete
+            # files, and the next launch / Fetch now carries on from there
+            sp._cancel_job()
+        er = getattr(self, "_edge_resizer", None)
+        if er is not None:
+            er._set_cursor(None)
+            QApplication.instance().removeEventFilter(er)
         super().closeEvent(e)
 
     def _assets_dir(self):
