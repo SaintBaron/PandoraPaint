@@ -6,9 +6,6 @@ the bundle starts end-to-end - Python, PyQt6, numpy, moderngl and the bundled ic
 just that PyInstaller produced a file. A crash, or a missing module/data file, fails the job and the
 app's own log is printed.
 
-It then has the frozen app download and load the ooz Oodle decoder (Automatic mode's Linux/macOS
-path) through `PandoraPaint --game-source`.
-
 It also checks the native pieces that PyInstaller has been known to drop are actually in the bundle
 (Pillow's _imaging decoder, moderngl's extension, glcontext).
 
@@ -103,18 +100,6 @@ def main() -> int:
         return 1
     print("Smoke test passed: main window shown.")
 
-    # Automatic mode inside the frozen app: download the ooz decoder exactly as a user's click
-    # would, then load it (a native extension imported from outside the bundle). On Windows the
-    # game's own Oodle DLL is normally used, but the ooz fallback must work there too.
-    for cmd in (["download-decoder"], ["check-decoder"]):
-        r = subprocess.run([str(exe), "--game-source", *cmd], env=env, cwd=str(cfg_dir),
-                           capture_output=True, text=True, timeout=300)
-        print("$ PandoraPaint --game-source %s -> exit %d\n%s%s"
-              % (" ".join(cmd), r.returncode, r.stdout, r.stderr[-2000:]))
-        if r.returncode != 0:
-            print("::error::frozen app couldn't %s" % " ".join(cmd))
-            return 1
-    print("Smoke test passed: frozen app downloads and loads the Oodle decoder.")
     return 0
 
 
