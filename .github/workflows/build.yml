@@ -1,9 +1,11 @@
 name: Build
 
 # Builds standalone Pandora Paint bundles with PyInstaller for Linux, Windows and macOS.
-#   - every push / pull request to main : build + smoke-test, bundles kept as workflow artifacts
-#   - a tag like v1.2.3                 : the same, then the bundles are attached to a GitHub Release
-#   - "Run workflow" button             : manual build of any branch
+#   - every push to main                : build + smoke-test, then publish the bundles as the
+#                                          rolling "latest" GitHub Release (replaced each time)
+#   - a tag like v1.2.3                 : build + smoke-test, then publish a versioned Release
+#   - pull request to main              : build + smoke-test only (bundles kept as run artifacts)
+#   - "Run workflow" button             : manual build of any branch (released only from main)
 
 on:
   push:
@@ -16,9 +18,11 @@ on:
 permissions:
   contents: read
 
+# Superseded pull-request runs are cancelled; main/tag runs queue instead, so a newer push can
+# never interrupt a release halfway through publishing.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PYTHON_VERSION: "3.13"
@@ -151,7 +155,10 @@ jobs:
 
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    # main -> rolling "latest" release; v* tag -> versioned release; never for pull requests
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -162,14 +169,43 @@ jobs:
           path: release
           merge-multiple: true
 
-      - name: Create or update the GitHub Release
+      - name: Checksums
+        working-directory: release
+        run: sha256sum PandoraPaint-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      # One release that always holds the newest build of main. It's deleted and recreated
+      # (with its tag moved to this commit) so its date, notes and files all match this build.
+      - name: Publish the "latest" release (push to main)
+        if: github.ref == 'refs/heads/main'
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+          git_sha="${GITHUB_SHA::7}"
+          gh release create latest PandoraPaint-* SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
+            --title "Pandora Paint - latest build ($git_sha)" \
+            --latest \
+            --notes "Automatic build of the newest commit on main ([$git_sha](https://github.com/$GH_REPO/commit/$GITHUB_SHA)), replaced on every push.
+
+          | Download | For |
+          |---|---|
+          | PandoraPaint-windows-x64.zip | Windows 10/11 |
+          | PandoraPaint-macos-arm64.zip | macOS, Apple Silicon (M1 and later) |
+          | PandoraPaint-macos-x64.zip | macOS, Intel |
+          | PandoraPaint-linux-x64.tar.gz | Linux x64 (glibc 2.39+: Ubuntu 24.04, Fedora 40, Arch and newer) |"
+
+      # A tag made with "Releases > Draft a new release" already has its release: just add files.
+      - name: Publish the versioned release (v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          cd release
-          sha256sum PandoraPaint-* > SHA256SUMS.txt
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" PandoraPaint-* SHA256SUMS.txt --clobber
           else
