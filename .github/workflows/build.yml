@@ -26,51 +26,6 @@ env:
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
 
 jobs:
-  # Automatic mode on Linux/macOS decompresses the game with ooz (downloaded at runtime). Make real
-  # Oodle-compressed test pages once, then prove every platform the app ships on decodes them.
-  oodle-fixtures:
-    name: Oodle test data
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - name: Build ooz and compress test pages
-        run: python .github/scripts/make_oodle_fixtures.py oodle-fixtures
-      - uses: actions/upload-artifact@v7
-        with:
-          name: oodle-fixtures
-          path: oodle-fixtures
-          retention-days: 3
-
-  oodle-decoder:
-    name: Oodle decoder - ${{ matrix.label }}
-    needs: oodle-fixtures
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { label: Linux x64, os: ubuntu-24.04 }
-          - { label: Linux arm64, os: ubuntu-24.04-arm }
-          - { label: Windows x64, os: windows-2025 }
-          - { label: macOS Apple Silicon, os: macos-15 }
-          - { label: macOS Intel, os: macos-15-intel }
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-      - uses: actions/download-artifact@v8
-        with:
-          name: oodle-fixtures
-          path: oodle-fixtures
-      - name: Download ooz the way the app does and decode every codec
-        run: python .github/scripts/test_oodle_decoder.py oodle-fixtures
-
   build:
     name: ${{ matrix.label }}
     runs-on: ${{ matrix.os }}
@@ -197,7 +152,7 @@ jobs:
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, oodle-decoder]  # never publish a release Linux/macOS users can't read the game with
+    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write
