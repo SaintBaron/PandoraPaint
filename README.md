@@ -72,7 +72,8 @@ Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you re
 
 ## Requirements
 
-- A GPU/driver with **OpenGL 3.3** or newer (Mesa on Linux, vendor drivers on Windows, any Mac from the last decade).
+- **Windows 10 or 11** (64-bit), **macOS 14 Sonoma** or newer, or a **64-bit Linux** with glibc 2.39+ (Ubuntu 24.04, Fedora 40, Arch/CachyOS or newer) for the pre-built downloads. Older systems can run from source.
+- A GPU/driver with **OpenGL 3.3** or newer (Mesa on Linux, vendor drivers on Windows; every Mac that runs macOS 14).
 - *Avatar: Frontiers of Pandora* installed (to fetch files automatically), **or** your own extracted asset files.
 - An internet connection the first time you fetch (to download the extractor's archive reader, ~150 MB once, plus a small decoder on Linux/macOS).
 
@@ -84,20 +85,36 @@ Developed and tested on CachyOS / Arch Linux (Wayland, AMD RX 9070 XT / Mesa) an
 
 ## Installation
 
-Download your build from the latest [**Release**](https://github.com/SaintBaron/PandoraPaint/releases). Each release also has a `SHA256SUMS.txt` if you want to verify the download.
+Download your build from the [**latest release**](https://github.com/SaintBaron/PandoraPaint/releases/latest) — it's rebuilt every time the code changes; numbered versions are on the [Releases](https://github.com/SaintBaron/PandoraPaint/releases) page. Nothing needs installing: each download is the complete app.
+
+To check a download wasn't corrupted, put `SHA256SUMS.txt` from the same release next to it and run (in the download folder):
+
+| OS | Command | Good result |
+|---|---|---|
+| Linux | `sha256sum -c --ignore-missing SHA256SUMS.txt` | `…: OK` |
+| macOS | `shasum -a 256 -c --ignore-missing SHA256SUMS.txt` | `…: OK` |
+| Windows (PowerShell) | `(Get-FileHash PandoraPaint-windows-x64.zip).Hash` | matches the line in `SHA256SUMS.txt` (case doesn't matter) |
 
 ### Windows
 
-1. Download **`PandoraPaint-windows-x64.zip`** and extract it — you'll get a **`PandoraPaint`** folder.
-2. Run **`PandoraPaint.exe`** inside it.
+1. Download **`PandoraPaint-windows-x64.zip`**.
+2. Right-click it → **Extract All…** — you'll get a **`PandoraPaint`** folder. (Running it from inside the zip without extracting won't work.)
+3. Run **`PandoraPaint.exe`** inside that folder.
 
-No Python, no dependencies. The first launch may show a SmartScreen prompt because the app is unsigned: click **More info → Run anyway**. Keep the `PandoraPaint` folder intact (the exe loads its resources from alongside it).
+The first launch may show a **"Windows protected your PC"** SmartScreen prompt because the app is unsigned: click **More info → Run anyway**. Keep the `PandoraPaint` folder intact — the exe loads its resources from the `_internal` folder beside it — and make shortcuts to the exe rather than moving it out.
 
 ### macOS
 
-1. Download **`PandoraPaint-macos-arm64.zip`** (Apple Silicon: M1 and later) or **`PandoraPaint-macos-x64.zip`** (Intel Macs).
-2. Unzip it and move **`PandoraPaint.app`** wherever you like (e.g. Applications).
-3. The app isn't signed with an Apple Developer certificate, so the first time **right-click it → Open → Open**. After that it opens normally.
+1. Download **`PandoraPaint-macos-arm64.zip`** for Apple Silicon (M1 and later) or **`PandoraPaint-macos-x64.zip`** for Intel Macs. Not sure which? **Apple menu → About This Mac**: "Chip: Apple M…" means Apple Silicon, "Processor: Intel" means Intel.
+2. Double-click the zip to unzip it (Safari may already have), and drag **`PandoraPaint.app`** into **Applications**.
+3. Open it. The app isn't notarised by Apple, so the first launch is blocked with a warning — click **Done** (not Move to Trash), then:
+   - **macOS 15 Sequoia and later:** open **System Settings → Privacy & Security**, scroll down to the message about PandoraPaint, click **Open Anyway**, and confirm with your password.
+   - **macOS 14 Sonoma:** right-click (Control-click) the app → **Open** → **Open**.
+
+   After that it opens normally. If macOS instead says the app **"is damaged and can't be opened"**, the download's quarantine flag is the cause; clear it with:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/PandoraPaint.app
+   ```
 
 ### Linux
 
@@ -105,9 +122,13 @@ No Python, no dependencies. The first launch may show a SmartScreen prompt becau
    ```bash
    tar -xzf PandoraPaint-linux-x64.tar.gz
    ```
-2. Run **`PandoraPaint/PandoraPaint`**.
+2. Run it:
+   ```bash
+   ./PandoraPaint/PandoraPaint
+   ```
+   (or double-click `PandoraPaint` inside the folder, if your file manager runs programs). Keep the folder together — the app loads its resources from `_internal` beside it.
 
-The build needs glibc 2.39 or newer (Ubuntu 24.04+, Fedora 40+, Arch/CachyOS and similar). On older distros, run from source instead.
+The build is x64 only and needs glibc 2.39 or newer (Ubuntu 24.04+, Fedora 40+, Arch/CachyOS and similar); `ldd --version` shows yours on its first line. On older distros or ARM, run from source instead. If it fails with a Qt **xcb** plugin error, see [Troubleshooting](#troubleshooting).
 
 ### From source (any OS)
 
@@ -120,9 +141,18 @@ venv/bin/python -m pip install -r requirements.txt
 venv/bin/python app.py
 ```
 
-On Windows use `venv\Scripts\python.exe` in place of `venv/bin/python`. Calling the venv's Python directly works in any shell (bash, zsh, fish, PowerShell) — no activation step needed.
+This needs [git](https://git-scm.com/) and Python 3.10+; without git, use **Code → Download ZIP** on GitHub and `cd` into the unzipped folder instead. Calling the venv's Python directly works in any shell (bash, zsh, fish) — no activation step needed.
 
-> Wayland users: PyQt6 auto-detects the platform. If you hit a platform-plugin error, try `QT_QPA_PLATFORM=xcb`.
+On **Windows** (PowerShell), the python.org installer provides `py`:
+
+```powershell
+py -m venv venv
+venv\Scripts\python.exe -m pip install --upgrade pip
+venv\Scripts\python.exe -m pip install -r requirements.txt
+venv\Scripts\python.exe app.py
+```
+
+> Wayland users: PyQt6 auto-detects the platform. If you hit a platform-plugin error, force X11 with `env QT_QPA_PLATFORM=xcb venv/bin/python app.py`.
 
 ---
 
@@ -182,7 +212,7 @@ The cache folder (`Game Assets`) can be moved in Quick Setup or *Settings → Ga
 
 ### Automated (GitHub Actions)
 
-`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts and contains its data files. Builds are attached to each run (kept 14 days). To publish a release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the four archives plus `SHA256SUMS.txt` are attached to it.
+`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts and contains its data files. Each push to `main` then publishes the four archives plus `SHA256SUMS.txt` as the **latest** release (replaced every time). For a permanent versioned release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the same files are attached to it. Pull requests are built and tested but not released.
 
 ### Manually
 
@@ -235,8 +265,11 @@ Pandora Paint lists which ones. Check your internet connection (the first fetch 
 **Linux: "could not load the Qt platform plugin xcb"**
 Install the XCB cursor library — `libxcb-cursor0` on Debian/Ubuntu, `xcb-util-cursor` on Arch/CachyOS — or run under Wayland.
 
-**macOS: "PandoraPaint can't be opened"**
-The app isn't signed: right-click it → **Open** → **Open** the first time.
+**macOS: "PandoraPaint can't be opened" / "Apple could not verify…"**
+The app isn't notarised. On macOS 15+, allow it in **System Settings → Privacy & Security → Open Anyway**; on macOS 14, right-click it → **Open** → **Open**. If it says the app **"is damaged"**, run `xattr -dr com.apple.quarantine /Applications/PandoraPaint.app`.
+
+**macOS: the app won't launch at all on an older Mac**
+The downloads need macOS 14 Sonoma or newer. On older versions, run from source.
 
 **"Pillow is required to load textures"**
 Pillow isn't installed in the environment you're running/building from. Install it (`python -m pip install Pillow`) — and if it persists in a build, build inside a venv and call PyInstaller through that venv's Python so pip and PyInstaller share one interpreter. STF `.dds` textures load without Pillow; `.png`/other formats and texture export need it.
