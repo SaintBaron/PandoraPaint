@@ -182,7 +182,7 @@ The cache folder (`Game Assets`) can be moved in Quick Setup or *Settings → Ga
 
 ### Automated (GitHub Actions)
 
-`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts, contains its data files, and can download and load the Oodle decoder. Builds are attached to each run (kept 14 days). To publish a release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the four archives plus `SHA256SUMS.txt` are attached to it.
+`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts and contains its data files. Builds are attached to each run (kept 14 days). To publish a release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the four archives plus `SHA256SUMS.txt` are attached to it.
 
 ### Manually
 
