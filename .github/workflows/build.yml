@@ -2,8 +2,9 @@ name: Build
 
 # Builds standalone Pandora Paint bundles with PyInstaller for Linux, Windows and macOS.
 #   - every push to main                : build + smoke-test, then publish the bundles as the
-#                                          rolling "latest" GitHub Release (replaced each time)
-#   - a tag like v1.2.3                 : build + smoke-test, then publish a versioned Release
+#                                          next numbered GitHub Release: v1.1, v1.2, v1.3, ...
+#   - a tag you push yourself, e.g. v2.0: build + smoke-test, then publish that Release (later
+#                                          automatic numbers carry on from it: v2.1, v2.2, ...)
 #   - pull request to main              : build + smoke-test only (bundles kept as run artifacts)
 #   - "Run workflow" button             : manual build of any branch (released only from main)
 
@@ -173,29 +174,56 @@ jobs:
         working-directory: release
         run: sha256sum PandoraPaint-* > SHA256SUMS.txt && cat SHA256SUMS.txt
 
-      # One release that always holds the newest build of main. It's deleted and recreated
-      # (with its tag moved to this commit) so its date, notes and files all match this build.
-      - name: Publish the "latest" release (push to main)
+      # Every build of main becomes the next version: the highest existing vX.Y tag with its
+      # minor number + 1 (v1.1 when there are none yet, and never below v1.1). Re-running the
+      # workflow for a commit that already has a version just refreshes that release's files.
+      - name: Publish the next numbered release (push to main)
         if: github.ref == 'refs/heads/main'
         working-directory: release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FIRST_VERSION: v1.1
         run: |
-          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
-          git_sha="${GITHUB_SHA::7}"
-          gh release create latest PandoraPaint-* SHA256SUMS.txt \
-            --target "$GITHUB_SHA" \
-            --title "Pandora Paint - latest build ($git_sha)" \
-            --latest \
-            --notes "Automatic build of the newest commit on main ([$git_sha](https://github.com/$GH_REPO/commit/$GITHUB_SHA)), replaced on every push.
+          set -euo pipefail
+          tags=$(gh api "repos/$GH_REPO/tags" --paginate --jq '.[] | "\(.name) \(.commit.sha)"')
+          versions=$(awk '$1 ~ /^v[0-9]+\.[0-9]+(\.[0-9]+)?$/' <<<"$tags" || true)
 
-          | Download | For |
+          version=$(awk -v sha="$GITHUB_SHA" '$2 == sha {print $1}' <<<"$versions" | sort -V | tail -n1)
+          if [ -z "$version" ]; then
+            highest=$(awk '{print $1}' <<<"$versions" | sort -V | tail -n1)
+            if [ -n "$highest" ]; then
+              IFS=. read -r major minor _ <<<"${highest#v}"
+              version="v${major}.$((minor + 1))"
+            else
+              version="$FIRST_VERSION"
+            fi
+            # never go below the first version (e.g. if old v0.x tags exist)
+            if [ "$(printf '%s\n%s\n' "$version" "$FIRST_VERSION" | sort -V | head -n1)" != "$FIRST_VERSION" ]; then
+              version="$FIRST_VERSION"
+            fi
+          fi
+          echo "Version: $version"
+          echo "### Released Pandora Paint $version" >> "$GITHUB_STEP_SUMMARY"
+
+          # tidy up the old rolling "latest" release if an earlier workflow version made one
+          gh release delete latest --cleanup-tag --yes 2>/dev/null || true
+
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh release upload "$version" PandoraPaint-* SHA256SUMS.txt --clobber
+          else
+            gh release create "$version" PandoraPaint-* SHA256SUMS.txt \
+              --target "$GITHUB_SHA" \
+              --title "Pandora Paint $version" \
+              --latest \
+              --generate-notes \
+              --notes "| Download | For |
           |---|---|
           | PandoraPaint-windows-x64.zip | Windows 10/11 |
-          | PandoraPaint-macos-arm64.zip | macOS, Apple Silicon (M1 and later) |
-          | PandoraPaint-macos-x64.zip | macOS, Intel |
+          | PandoraPaint-macos-arm64.zip | macOS 14+, Apple Silicon (M1 and later) |
+          | PandoraPaint-macos-x64.zip | macOS 14+, Intel |
           | PandoraPaint-linux-x64.tar.gz | Linux x64 (glibc 2.39+: Ubuntu 24.04, Fedora 40, Arch and newer) |"
+          fi
 
       # A tag made with "Releases > Draft a new release" already has its release: just add files.
       - name: Publish the versioned release (v* tag)
