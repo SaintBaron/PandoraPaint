@@ -49,7 +49,6 @@ import sys
 import tempfile
 import threading
 import types
-import urllib.request
 
 import assets
 
@@ -601,6 +600,8 @@ def _download(url, dest, size, sha256, progress=None, cancel=None, label="file")
     """Stream url -> dest, verifying size + SHA-256; raises SourceError on any mismatch."""
     h = hashlib.sha256()
     got = 0
+    import urllib.request  # here, not at module level: keeps ssl/socket off app startup
+
     req = urllib.request.Request(url, headers={"User-Agent": "PandoraPaint"})  # noqa: S310 - pinned https
     try:
         with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as out:  # noqa: S310

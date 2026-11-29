@@ -683,8 +683,9 @@ class MainWindow(QMainWindow):
         self._on_tab_changed(self.tabs.currentIndex())
         # Force the accent across the freshly-built UI. app.py themes the sheet at startup, but this
         # guarantees it even if that wiring is stale/missing - and any lazy tabs built later inherit
-        # the (already themed) app stylesheet at creation time.
-        self._reapply_theme()
+        # the (already themed) app stylesheet at creation time. startup=True skips the full
+        # clear / re-set / re-polish of every widget when app.py already applied this exact sheet.
+        self._reapply_theme(startup=True)
             # Defer the slow texture decode+upload until AFTER the window is on screen (app appears
             # instantly). A QTimer.singleShot(0) fires once the event loop starts and loads only the
             # active tab's viewer behind one progress bar; the other tab loads lazily when shown.
@@ -1951,7 +1952,7 @@ class MainWindow(QMainWindow):
         outer.addWidget(scroll)
         return page
 
-    def _reapply_theme(self):
+    def _reapply_theme(self, startup=False):
         """Re-apply the accent colours across the running app: the app-wide stylesheet, the side
         menu (sheet + re-tinted icons) and the wordmark. Called when the Appearance panel changes,
         so accent edits take effect without a restart.
@@ -1963,8 +1964,10 @@ class MainWindow(QMainWindow):
         rebuilds them from scratch; the unpolish/polish pass repaints anything still holding state."""
         app = QApplication.instance()
         base = theme.base_stylesheet()
-        if app is not None and base:
-            sheet = theme.apply(base)
+        sheet = theme.apply(base) if (app is not None and base) else ""
+        if startup and sheet and app.styleSheet() == sheet:
+            sheet = ""  # already applied before any widget existed: nothing cached to refresh
+        if sheet:
             app.setStyleSheet("")  # drop the cached QSS rules so sub-controls re-resolve
             app.setStyleSheet(sheet)
             for w in app.allWidgets():

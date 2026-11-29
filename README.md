@@ -280,6 +280,12 @@ Pillow isn't installed in the environment you're running/building from. Install 
 **Blank 3D viewport / OpenGL errors**
 Make sure your driver exposes OpenGL 3.3+ (`glxinfo | grep "OpenGL version"` on Linux). In a self-made build, rebuild with `--collect-all moderngl --collect-all glcontext`.
 
+**Slow start on Windows**
+The first launch after downloading is the slowest: Windows Defender (and Smart App Control, if it's on) checks every DLL the first time it loads, and later launches are quicker. To see where the time goes, tick *Settings → Diagnostics → Enable diagnostic logging*, restart, then **Open file** — the `startup:` lines show how long after launch Qt, the splash, the modules and the main window were ready. Most of a long gap before `Qt ready` is Windows checking files before Pandora Paint's own code runs.
+
+**Windows: "Smart App Control blocked an app that may be unsafe"**
+Smart App Control only allows apps signed with a trusted certificate, and Pandora Paint's builds aren't signed yet. It has no per-app exception: the only option is to turn it off in **Windows Security → App & browser control → Smart App Control settings**, or run from source instead (see [Installation](#from-source-any-os)) — python.org's Python is signed, so that usually isn't blocked.
+
 **Slow launch of a self-made build**
 That's `--onefile` re-extracting itself each start. Build with `--onedir` (as above) for a near-instant launch.
 
