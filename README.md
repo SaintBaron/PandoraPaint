@@ -85,7 +85,7 @@ Developed and tested on CachyOS / Arch Linux (Wayland, AMD RX 9070 XT / Mesa) an
 
 ## Installation
 
-Download your build from the [**latest release**](https://github.com/SaintBaron/PandoraPaint/releases/latest) — it's rebuilt every time the code changes; numbered versions are on the [Releases](https://github.com/SaintBaron/PandoraPaint/releases) page. Nothing needs installing: each download is the complete app.
+Download your build from the [**latest release**](https://github.com/SaintBaron/PandoraPaint/releases/latest). Every update gets a new version number (v1.1, v1.2, …); older versions stay on the [Releases](https://github.com/SaintBaron/PandoraPaint/releases) page. Nothing needs installing: each download is the complete app.
 
 To check a download wasn't corrupted, put `SHA256SUMS.txt` from the same release next to it and run (in the download folder):
 
@@ -212,7 +212,7 @@ The cache folder (`Game Assets`) can be moved in Quick Setup or *Settings → Ga
 
 ### Automated (GitHub Actions)
 
-`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts and contains its data files. Each push to `main` then publishes the four archives plus `SHA256SUMS.txt` as the **latest** release (replaced every time). For a permanent versioned release, create a tag such as `v1.2.3` — via **Releases → Draft a new release**, or `git tag v1.2.3 && git push origin v1.2.3` — and the same files are attached to it. Pull requests are built and tested but not released.
+`.github/workflows/build.yml` builds Windows x64, macOS (Apple Silicon and Intel) and Linux x64 bundles with PyInstaller on every push to `main`, and launches each one to confirm it starts and contains its data files. Each push to `main` then publishes the four archives plus `SHA256SUMS.txt` as the next numbered release — **v1.1** first, then v1.2, v1.3 and so on (the highest existing `vX.Y` tag plus one). To jump to a new major version, create a tag such as `v2.0` yourself — via **Releases → Draft a new release**, or `git tag v2.0 && git push origin v2.0` — and the automatic numbers carry on from it (v2.1, v2.2, …). Re-running a workflow refreshes that commit's existing release rather than making a new number. Pull requests are built and tested but not released.
 
 ### Manually
 
