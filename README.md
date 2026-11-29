@@ -225,8 +225,18 @@ python -m PyInstaller --noconfirm --clean --onedir --windowed --name PandoraPain
   --add-data "icons:icons" --add-data "fonts:fonts" --add-data "item_wiki.json:." \
   --collect-all moderngl --collect-all glcontext --collect-submodules PIL \
   --hidden-import PyQt6.QtOpenGLWidgets \
+  --exclude-module setuptools --exclude-module pkg_resources \
+  --exclude-module _distutils_hack --exclude-module distutils \
+  --exclude-module cffi --exclude-module pycparser \
+  --exclude-module numpy.testing --exclude-module unittest \
+  --exclude-module doctest --exclude-module asyncio \
+  --exclude-module pydoc --exclude-module pydoc_data \
+  --exclude-module pdb --exclude-module _pyrepl \
+  --exclude-module yaml --exclude-module tkinter \
   app.py
 ```
+
+The `--exclude-module` lines drop packages that only get pulled in by code Pandora Paint never runs (numpy's tests and examples, Python's help system); they make the build smaller and start faster but are optional.
 
 On Windows, use `--icon icons\pandora-paint.ico` and replace the trailing `\` line continuations with `^` (cmd) or `` ` `` (PowerShell).
 
