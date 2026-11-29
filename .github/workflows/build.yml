@@ -95,6 +95,15 @@ jobs:
       #   stf_dds   exec()s its embedded BCn decoder; that only needs numpy + stdlib
       # Bundled data: icons/, fonts/, item_wiki.json (found via assets.resource_path at runtime).
       # ":" works as the --add-data separator on every OS since PyInstaller 6.
+      # Excluded: modules that only reach the bundle through code Pandora Paint never runs, so the
+      # exe is ~2 MB smaller (less for Windows to scan at every first launch) and one start-up hook
+      # (setuptools') no longer runs before the app's code:
+      #   setuptools / pkg_resources / _distutils_hack / distutils / cffi / pycparser
+      #             <- numpy's cffi *examples* and PyInstaller's setuptools hook
+      #   numpy.testing / unittest / doctest / asyncio  <- numpy's test helpers (loaded on demand only)
+      #   pydoc / pydoc_data / pdb / _pyrepl            <- help() and the interactive shell
+      #   yaml      <- numpy.show_config() only;  tkinter  <- never used
+      # Kept on purpose: multiprocessing + psutil (py7zr imports them to unpack the extractor).
       - name: Build with PyInstaller
         shell: bash
         run: |
@@ -108,6 +117,14 @@ jobs:
             --collect-all glcontext \
             --collect-submodules PIL \
             --hidden-import PyQt6.QtOpenGLWidgets \
+            --exclude-module setuptools --exclude-module pkg_resources \
+            --exclude-module _distutils_hack --exclude-module distutils \
+            --exclude-module cffi --exclude-module pycparser \
+            --exclude-module numpy.testing --exclude-module unittest \
+            --exclude-module doctest --exclude-module asyncio \
+            --exclude-module pydoc --exclude-module pydoc_data \
+            --exclude-module pdb --exclude-module _pyrepl \
+            --exclude-module yaml --exclude-module tkinter \
             --osx-bundle-identifier io.github.saintbaron.pandorapaint \
             app.py
 
