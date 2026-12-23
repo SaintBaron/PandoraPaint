@@ -3,7 +3,7 @@
 
 **A recolouring studio and item reference browser for *Avatar: Frontiers of Pandora* (Snowdrop engine) assets.**
 
-Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you recolour and re-pattern them against a live, shader-accurate 3D preview, and ships with a searchable Item Wiki built from the game's own customization data. It works on files from **your own copy of the game** — fetched straight from your install, or extracted by you - and no game code or assets are distributed with it.
+Pandora Paint loads the game's Na'vi, Ikran, weapon and gear assets, lets you recolour and re-pattern them against a live, shader-accurate 3D preview, and ships with a searchable Item Wiki built from the game's own customization data. It works on files from **your own copy of the game** - fetched straight from your install, or extracted by you - and no game code or assets are distributed with it.
 
 > ⚠️ **Unofficial fan project.** Not affiliated with, endorsed by, or supported by Ubisoft, Massive Entertainment, Lightstorm, or Disney. *Avatar: Frontiers of Pandora* and all related assets are the property of their respective owners. This tool only reads files from **your own** legally owned copy of the game.
 
